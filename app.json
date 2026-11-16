@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "DN'V Trivia",
+    "slug": "dnv-trivia",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "dnvtrivia",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/images/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFD028"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.devnvisuals.trivia"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundColor": "#FFD028"
+      },
+      "package": "com.devnvisuals.trivia"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

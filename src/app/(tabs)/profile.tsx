@@ -1,0 +1,978 @@
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  Modal,
+  ActivityIndicator,
+  SafeAreaView,
+  Alert,
+} from 'react-native';
+import {
+  User,
+  Award,
+  Zap,
+  Flame,
+  Target,
+  LogOut,
+  LogIn,
+  CheckCircle2,
+  Lock,
+  Cloud,
+  ChevronRight,
+  Sparkles,
+  X,
+  Mail,
+  ShieldAlert,
+} from 'lucide-react-native';
+import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
+import { useAuth } from '@/hooks/useAuth';
+import { usePlayerProgress } from '@/hooks/usePlayerProgress';
+import { useSoundEffects } from '@/hooks/useSoundEffects';
+import {
+  XP_PER_LEVEL,
+  PLAYER_AVATARS,
+  type PlayerProgress,
+} from '@/lib/playerProgress';
+import { TRIVIA_LOCATIONS } from '@/lib/gameContent';
+
+export default function ProfileScreen() {
+  const { user, loading: authLoading, loginWithEmail, signUpWithEmail, loginWithGoogle, logout, error: authError } = useAuth();
+  const { progress, setProgress, ready, cloudConnected } = usePlayerProgress(user?.uid ?? null, authLoading);
+  const { playClick, playCorrect } = useSoundEffects();
+
+  // Auth modal state
+  const [authModalVisible, setAuthModalVisible] = useState(false);
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [localAuthError, setLocalAuthError] = useState<string | null>(null);
+
+  const currentLevel = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
+  const currentLevelXp = progress.xp % XP_PER_LEVEL;
+  const progressRatio = currentLevelXp / XP_PER_LEVEL;
+
+  // Handle avatar select
+  const handleSelectAvatar = (newAvatar: string) => {
+    playClick();
+    setProgress((prev: PlayerProgress) => ({ ...prev, avatar: newAvatar }));
+  };
+
+  // Auth submission
+  const handleAuthSubmit = async () => {
+    if (!email.trim() || !password.trim()) {
+      setLocalAuthError('Please fill in both email and password.');
+      return;
+    }
+    setLocalAuthError(null);
+    setAuthSubmitting(true);
+    try {
+      if (isSignUp) {
+        await signUpWithEmail(email, password);
+      } else {
+        await loginWithEmail(email, password);
+      }
+      setAuthModalVisible(false);
+      setEmail('');
+      setPassword('');
+      playCorrect();
+    } catch (err: unknown) {
+      setLocalAuthError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleGuestAuth = async () => {
+    setAuthSubmitting(true);
+    try {
+      await loginWithGoogle();
+      setAuthModalVisible(false);
+      playCorrect();
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleLogout = () => {
+    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign Out',
+        style: 'destructive',
+        onPress: async () => {
+          playClick();
+          await logout();
+        },
+      },
+    ]);
+  };
+
+  const achievements = [
+    {
+      id: 'first-step',
+      title: 'First Step',
+      desc: 'Complete your first trivia round',
+      icon: '🎯',
+      unlocked: progress.gamesPlayed >= 1,
+    },
+    {
+      id: 'sharp-mind',
+      title: 'Sharp Mind',
+      desc: 'Achieve 80% or better accuracy',
+      icon: '🧠',
+      unlocked: progress.bestAccuracy >= 80,
+    },
+    {
+      id: 'streak-master',
+      title: 'Streak Master',
+      desc: 'Reach a streak of 3+ correct answers',
+      icon: '🔥',
+      unlocked: progress.bestStreak >= 3,
+    },
+    {
+      id: 'level-up',
+      title: 'Novice Explorer',
+      desc: 'Reach Level 2 in trivia adventures',
+      icon: '⭐',
+      unlocked: currentLevel >= 2,
+    },
+    {
+      id: 'veteran',
+      title: 'Master Explorer',
+      desc: 'Reach Level 3 with 500+ XP',
+      icon: '👑',
+      unlocked: currentLevel >= 3,
+    },
+    {
+      id: 'dedicated',
+      title: 'Dedicated Player',
+      desc: 'Play 5 or more games',
+      icon: '🏆',
+      unlocked: progress.gamesPlayed >= 5,
+    },
+  ];
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Profile Card Header */}
+        <View style={styles.profileHeaderCard}>
+          <View style={styles.avatarRow}>
+            <View style={styles.avatarContainer}>
+              <Text style={styles.avatarBig}>{progress.avatar || '🇳🇬'}</Text>
+            </View>
+
+            <View style={styles.userInfo}>
+              <View style={styles.nameRow}>
+                <Text style={styles.userName} numberOfLines={1}>
+                  {user?.displayName || user?.email?.split('@')[0] || (user ? 'Player' : 'Guest Explorer')}
+                </Text>
+              </View>
+              <Text style={styles.userRole}>
+                {user ? (user.isAnonymous ? 'Guest Account' : user.email) : 'Offline Guest'}
+              </Text>
+
+              <View style={styles.levelTag}>
+                <Award size={14} color="#76520D" />
+                <Text style={styles.levelTagText}>Level {currentLevel} Explorer</Text>
+              </View>
+            </View>
+
+            {user ? (
+              <TouchableOpacity
+                style={styles.logoutBtn}
+                onPress={handleLogout}
+                accessibilityLabel="Sign out"
+              >
+                <LogOut size={18} color="#EA4335" />
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                style={styles.loginSmallBtn}
+                onPress={() => {
+                  playClick();
+                  setAuthModalVisible(true);
+                }}
+              >
+                <LogIn size={16} color={COLORS.dark} />
+                <Text style={styles.loginSmallBtnText}>Sign In</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* XP Progress Bar */}
+          <View style={styles.xpSection}>
+            <View style={styles.xpLabelRow}>
+              <Text style={styles.xpCurrentText}>{progress.xp.toLocaleString()} XP</Text>
+              <Text style={styles.xpNextText}>
+                {currentLevelXp} / {XP_PER_LEVEL} XP to Level {currentLevel + 1}
+              </Text>
+            </View>
+            <View style={styles.progressBarBg}>
+              <View
+                style={[
+                  styles.progressBarFill,
+                  { width: `${Math.min(100, Math.max(0, progressRatio * 100))}%` },
+                ]}
+              />
+            </View>
+          </View>
+
+          {/* Sync Status Badge */}
+          <View style={styles.syncRow}>
+            <Cloud size={14} color={cloudConnected ? '#38785A' : '#71717A'} />
+            <Text
+              style={[
+                styles.syncText,
+                { color: cloudConnected ? '#38785A' : '#71717A' },
+              ]}
+            >
+              {cloudConnected
+                ? 'Synced to Firebase Cloud'
+                : user
+                ? 'Syncing account progress...'
+                : 'Local progress (Sign in to sync across devices)'}
+            </Text>
+          </View>
+        </View>
+
+        {/* Avatar Customization */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Choose Your Avatar</Text>
+          <View style={styles.avatarPickerRow}>
+            {PLAYER_AVATARS.map((av) => {
+              const isSelected = progress.avatar === av;
+              return (
+                <TouchableOpacity
+                  key={av}
+                  style={[
+                    styles.avatarChoice,
+                    isSelected && styles.avatarChoiceSelected,
+                  ]}
+                  onPress={() => handleSelectAvatar(av)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.avatarChoiceEmoji}>{av}</Text>
+                  {isSelected && (
+                    <View style={styles.avatarCheckBadge}>
+                      <CheckCircle2 size={12} color="#FFFFFF" />
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* Stats Grid */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Player Statistics</Text>
+          <View style={styles.statsGrid}>
+            <View style={styles.statBox}>
+              <View style={[styles.statIconBadge, { backgroundColor: '#EBF3FE' }]}>
+                <Target size={18} color="#3186FF" />
+              </View>
+              <Text style={styles.statValue}>{progress.gamesPlayed}</Text>
+              <Text style={styles.statLabel}>Games Played</Text>
+            </View>
+
+            <View style={styles.statBox}>
+              <View style={[styles.statIconBadge, { backgroundColor: '#FEF7E0' }]}>
+                <Award size={18} color="#FA7B17" />
+              </View>
+              <Text style={styles.statValue}>{progress.bestAccuracy}%</Text>
+              <Text style={styles.statLabel}>Best Accuracy</Text>
+            </View>
+
+            <View style={styles.statBox}>
+              <View style={[styles.statIconBadge, { backgroundColor: '#FEECEB' }]}>
+                <Flame size={18} color="#EA4335" />
+              </View>
+              <Text style={styles.statValue}>{progress.bestStreak}</Text>
+              <Text style={styles.statLabel}>Best Streak</Text>
+            </View>
+
+            <View style={styles.statBox}>
+              <View style={[styles.statIconBadge, { backgroundColor: '#E6F4EA' }]}>
+                <Zap size={18} color="#34A853" />
+              </View>
+              <Text style={styles.statValue}>{progress.currentDailyStreak}d</Text>
+              <Text style={styles.statLabel}>Daily Streak</Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Unlocked Locations */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Trivia World Exploration</Text>
+          <View style={styles.locationsList}>
+            {TRIVIA_LOCATIONS.map((loc) => {
+              const unlocked = currentLevel >= loc.requiredLevel;
+              return (
+                <View
+                  key={loc.id}
+                  style={[
+                    styles.locationItem,
+                    !unlocked && styles.locationItemLocked,
+                  ]}
+                >
+                  <View style={styles.locationIconBox}>
+                    <Text style={styles.locationEmoji}>{loc.emoji}</Text>
+                  </View>
+                  <View style={styles.locationInfo}>
+                    <Text style={styles.locationName}>{loc.name}</Text>
+                    <Text style={styles.locationDesc} numberOfLines={1}>
+                      {loc.description}
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.locationStatusPill,
+                      unlocked ? styles.statusUnlocked : styles.statusLocked,
+                    ]}
+                  >
+                    {unlocked ? (
+                      <Text style={styles.statusUnlockedText}>Unlocked</Text>
+                    ) : (
+                      <View style={styles.lockedRow}>
+                        <Lock size={12} color="#71717A" />
+                        <Text style={styles.statusLockedText}>Lvl {loc.requiredLevel}</Text>
+                      </View>
+                    )}
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* Achievements */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Badges & Achievements</Text>
+          <View style={styles.achievementsGrid}>
+            {achievements.map((a) => (
+              <View
+                key={a.id}
+                style={[
+                  styles.badgeCard,
+                  !a.unlocked && styles.badgeCardLocked,
+                ]}
+              >
+                <View style={styles.badgeTopRow}>
+                  <Text style={styles.badgeIcon}>{a.icon}</Text>
+                  {a.unlocked ? (
+                    <View style={styles.unlockedIcon}>
+                      <CheckCircle2 size={14} color="#34A853" />
+                    </View>
+                  ) : (
+                    <Lock size={14} color="#A1A1AA" />
+                  )}
+                </View>
+                <Text style={styles.badgeTitle}>{a.title}</Text>
+                <Text style={styles.badgeDesc}>{a.desc}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+
+        {/* Account Action Banner */}
+        {!user && (
+          <TouchableOpacity
+            style={styles.signInBanner}
+            onPress={() => {
+              playClick();
+              setAuthModalVisible(true);
+            }}
+            activeOpacity={0.88}
+          >
+            <View style={styles.signInBannerTextWrap}>
+              <Text style={styles.signInBannerTitle}>Save your high scores</Text>
+              <Text style={styles.signInBannerSub}>
+                Sign in to sync stats to the global leaderboard and challenge friends.
+              </Text>
+            </View>
+            <View style={styles.signInBannerBtn}>
+              <Text style={styles.signInBannerBtnText}>Connect</Text>
+              <ChevronRight size={16} color={COLORS.dark} />
+            </View>
+          </TouchableOpacity>
+        )}
+      </ScrollView>
+
+      {/* Auth Modal */}
+      <Modal
+        visible={authModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setAuthModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {isSignUp ? 'Create an Account' : 'Welcome Back'}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setAuthModalVisible(false)}
+                style={styles.modalCloseBtn}
+              >
+                <X size={20} color={COLORS.dark} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.modalSub}>
+              {isSignUp
+                ? 'Sign up to track your trivia levels and join community tournaments.'
+                : 'Sign in with your email to restore your cloud progress.'}
+            </Text>
+
+            {(localAuthError || authError) && (
+              <View style={styles.errorBox}>
+                <ShieldAlert size={16} color="#EA4335" />
+                <Text style={styles.errorText}>
+                  {localAuthError || authError}
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.formGroup}>
+              <Text style={styles.inputLabel}>Email Address</Text>
+              <TextInput
+                style={styles.textInput}
+                placeholder="you@example.com"
+                placeholderTextColor="#A1A1AA"
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+              />
+            </View>
+
+            <View style={styles.formGroup}>
+              <Text style={styles.inputLabel}>Password</Text>
+              <TextInput
+                style={styles.textInput}
+                placeholder="At least 6 characters"
+                placeholderTextColor="#A1A1AA"
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+              />
+            </View>
+
+            <TouchableOpacity
+              style={styles.submitBtn}
+              onPress={handleAuthSubmit}
+              disabled={authSubmitting}
+            >
+              {authSubmitting ? (
+                <ActivityIndicator color={COLORS.dark} />
+              ) : (
+                <Text style={styles.submitBtnText}>
+                  {isSignUp ? 'Create Account' : 'Sign In'}
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.guestBtn}
+              onPress={handleGuestAuth}
+              disabled={authSubmitting}
+            >
+              <Text style={styles.guestBtnText}>Continue with Guest Account</Text>
+            </TouchableOpacity>
+
+            <View style={styles.switchAuthRow}>
+              <Text style={styles.switchAuthText}>
+                {isSignUp ? 'Already have an account?' : "Don't have an account?"}
+              </Text>
+              <TouchableOpacity onPress={() => setIsSignUp(!isSignUp)}>
+                <Text style={styles.switchAuthLink}>
+                  {isSignUp ? 'Sign In' : 'Sign Up'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  scrollContent: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.xxl,
+  },
+  profileHeaderCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 24,
+    padding: SPACING.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: SPACING.lg,
+    ...SHADOWS.sm,
+  },
+  avatarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: SPACING.md,
+  },
+  avatarContainer: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: COLORS.primaryLight,
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: SPACING.md,
+  },
+  avatarBig: {
+    fontSize: 34,
+  },
+  userInfo: {
+    flex: 1,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  userName: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.dark,
+  },
+  userRole: {
+    fontSize: 12,
+    color: COLORS.gray,
+    marginTop: 2,
+  },
+  levelTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFF2C6',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    marginTop: 6,
+  },
+  levelTagText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#76520D',
+  },
+  logoutBtn: {
+    padding: 8,
+    backgroundColor: '#FEECEB',
+    borderRadius: 12,
+  },
+  loginSmallBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  loginSmallBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.dark,
+  },
+  xpSection: {
+    marginTop: SPACING.sm,
+    paddingTop: SPACING.sm,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderLight,
+  },
+  xpLabelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  xpCurrentText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: COLORS.dark,
+  },
+  xpNextText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.gray,
+  },
+  progressBarBg: {
+    height: 8,
+    backgroundColor: '#E2E8F0',
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%',
+    backgroundColor: COLORS.green,
+    borderRadius: 4,
+  },
+  syncRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
+  },
+  syncText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  section: {
+    marginBottom: SPACING.lg,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.dark,
+    marginBottom: SPACING.sm,
+    letterSpacing: -0.2,
+  },
+  avatarPickerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.surface,
+    padding: SPACING.md,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  avatarChoice: {
+    position: 'relative',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+  },
+  avatarChoiceSelected: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primaryLight,
+  },
+  avatarChoiceEmoji: {
+    fontSize: 22,
+  },
+  avatarCheckBadge: {
+    position: 'absolute',
+    bottom: -2,
+    right: -2,
+    backgroundColor: COLORS.green,
+    borderRadius: 8,
+    padding: 1,
+  },
+  statsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  statBox: {
+    flex: 1,
+    minWidth: '47%',
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    padding: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'flex-start',
+    ...SHADOWS.sm,
+  },
+  statIconBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  statValue: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: COLORS.dark,
+  },
+  statLabel: {
+    fontSize: 11,
+    color: COLORS.gray,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  locationsList: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: 'hidden',
+  },
+  locationItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: SPACING.md,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderLight,
+  },
+  locationItemLocked: {
+    opacity: 0.6,
+  },
+  locationIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: COLORS.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: SPACING.sm,
+  },
+  locationEmoji: {
+    fontSize: 20,
+  },
+  locationInfo: {
+    flex: 1,
+  },
+  locationName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.dark,
+  },
+  locationDesc: {
+    fontSize: 11,
+    color: COLORS.gray,
+    marginTop: 2,
+  },
+  locationStatusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  statusUnlocked: {
+    backgroundColor: '#E6F4EA',
+  },
+  statusUnlockedText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#34A853',
+  },
+  statusLocked: {
+    backgroundColor: '#F4F4F5',
+  },
+  lockedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  statusLockedText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#71717A',
+  },
+  achievementsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  badgeCard: {
+    flex: 1,
+    minWidth: '47%',
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    padding: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.sm,
+  },
+  badgeCardLocked: {
+    opacity: 0.5,
+    backgroundColor: '#FAFAFA',
+  },
+  badgeTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  badgeIcon: {
+    fontSize: 24,
+  },
+  unlockedIcon: {
+    backgroundColor: '#E6F4EA',
+    borderRadius: 10,
+    padding: 2,
+  },
+  badgeTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: COLORS.dark,
+    marginBottom: 2,
+  },
+  badgeDesc: {
+    fontSize: 10,
+    color: COLORS.gray,
+    lineHeight: 14,
+  },
+  signInBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.primaryLight,
+    padding: SPACING.md,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#F0D060',
+    marginTop: SPACING.sm,
+  },
+  signInBannerTextWrap: {
+    flex: 1,
+    paddingRight: SPACING.sm,
+  },
+  signInBannerTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.dark,
+  },
+  signInBannerSub: {
+    fontSize: 11,
+    color: '#76520D',
+    marginTop: 2,
+    lineHeight: 15,
+  },
+  signInBannerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  signInBannerBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.dark,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    padding: SPACING.xl,
+    paddingBottom: 40,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: COLORS.dark,
+  },
+  modalCloseBtn: {
+    padding: 4,
+  },
+  modalSub: {
+    fontSize: 13,
+    color: COLORS.gray,
+    marginBottom: SPACING.md,
+    lineHeight: 18,
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FEECEB',
+    padding: 10,
+    borderRadius: 10,
+    marginBottom: SPACING.md,
+  },
+  errorText: {
+    fontSize: 12,
+    color: '#EA4335',
+    flex: 1,
+  },
+  formGroup: {
+    marginBottom: SPACING.md,
+  },
+  inputLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.dark,
+    marginBottom: 6,
+  },
+  textInput: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 14,
+    color: COLORS.dark,
+  },
+  submitBtn: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginTop: 6,
+    ...SHADOWS.sm,
+  },
+  submitBtnText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.dark,
+  },
+  guestBtn: {
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  guestBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.blue,
+  },
+  switchAuthRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: SPACING.md,
+  },
+  switchAuthText: {
+    fontSize: 13,
+    color: COLORS.gray,
+  },
+  switchAuthLink: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: COLORS.dark,
+  },
+});

@@ -1,0 +1,1107 @@
+import React, { useEffect, useState, useMemo, useRef } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  SafeAreaView,
+  Alert,
+  ActivityIndicator,
+  Share,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import {
+  X,
+  Flame,
+  Zap,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  ChevronRight,
+  Trophy,
+  RotateCcw,
+  Home,
+  Award,
+  Sparkles,
+  Share2,
+} from 'lucide-react-native';
+import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
+import { useQuizStore } from '@/store/useQuizStore';
+import { useTimer } from '@/hooks/useTimer';
+import { useSoundEffects } from '@/hooks/useSoundEffects';
+import { useAuth } from '@/hooks/useAuth';
+import { usePlayerProgress } from '@/hooks/usePlayerProgress';
+import { useQuestionBank } from '@/hooks/useQuestionBank';
+import { getQuestionCategoryLabel } from '@/types/quiz';
+import { submitScoreToFirebase } from '@/lib/gameServices';
+import {
+  calculateRoundRewards,
+  getLocalDateKey,
+  getPreviousLocalDateKey,
+  getWeekKey,
+  type PlayerProgress,
+} from '@/lib/playerProgress';
+import ConfettiOverlay from '@/components/ConfettiOverlay';
+
+const OPTION_LABELS = ['A', 'B', 'C', 'D'];
+
+const OPTION_COLORS = [
+  { border: '#3186FF', bg: '#EFF6FF', text: '#1D4ED8', labelBg: '#3186FF' }, // Blue
+  { border: '#EA4335', bg: '#FEF2F2', text: '#B91C1C', labelBg: '#EA4335' }, // Red
+  { border: '#FBBC05', bg: '#FEFCE8', text: '#A16207', labelBg: '#EAB308' }, // Yellow
+  { border: '#34A853', bg: '#F0FDF4', text: '#15803D', labelBg: '#34A853' }, // Green
+];
+
+const DIFFICULTY_CONFIG = {
+  easy: { color: '#34A853', bg: '#E6F4EA', label: 'EASY' },
+  medium: { color: '#FA7B17', bg: '#FFF3E0', label: 'MEDIUM' },
+  hard: { color: '#EA4335', bg: '#FEECEB', label: 'HARD' },
+};
+
+export default function QuizScreen() {
+  const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
+  const { progress, setProgress } = usePlayerProgress(user?.uid ?? null, authLoading);
+  const { questions: questionBank } = useQuestionBank();
+  const { playClick, playCorrect, playWrong, playStreak, playFinished } = useSoundEffects();
+
+  const {
+    questions,
+    currentQuestionIndex,
+    score,
+    correctAnswersCount,
+    currentStreak,
+    bestStreak,
+    status,
+    competition,
+    answers,
+    lifelines,
+    submitAnswer,
+    nextQuestion,
+    activateFiftyFifty,
+    activateAddTime,
+    startQuiz,
+    resetQuiz,
+  } = useQuizStore();
+
+  const currentQuestion = questions[currentQuestionIndex];
+  const totalQuestions = questions.length;
+  const questionTimeLimit = currentQuestion?.time_limit_seconds || 15;
+
+  // Local state for answered status of current question
+  const [selectedOption, setSelectedOption] = useState<number | null>(null);
+  const [isAnswered, setIsAnswered] = useState(false);
+  const [eliminatedOptions, setEliminatedOptions] = useState<number[]>([]);
+  const [scoreSubmitted, setScoreSubmitted] = useState(false);
+  const [submittingScore, setSubmittingScore] = useState(false);
+  const [earnedPointsDisplay, setEarnedPointsDisplay] = useState<number | null>(null);
+
+  // Rewards state
+  const [earnedXp, setEarnedXp] = useState<number>(0);
+  const resultsProcessed = useRef(false);
+
+  // Timer handling
+  const handleTimeExpire = () => {
+    if (isAnswered || !currentQuestion) return;
+    setIsAnswered(true);
+    setSelectedOption(-1); // Timed out
+    playWrong();
+    submitAnswer(currentQuestion.id, -1, 0, questionTimeLimit);
+  };
+
+  const { timeLeft, isRunning, startTimer, stopTimer, resetTimer, addTime } = useTimer(
+    questionTimeLimit,
+    handleTimeExpire
+  );
+
+  // Initialize timer on question change
+  useEffect(() => {
+    if (status === 'playing' && currentQuestion) {
+      setIsAnswered(false);
+      setSelectedOption(null);
+      setEliminatedOptions([]);
+      setEarnedPointsDisplay(null);
+      resetTimer(currentQuestion.time_limit_seconds || 15);
+      startTimer();
+    }
+  }, [currentQuestionIndex, status]);
+
+  // Handle Answer Selection
+  const handleSelectOption = (index: number) => {
+    if (isAnswered || !currentQuestion) return;
+    stopTimer();
+    setIsAnswered(true);
+    setSelectedOption(index);
+
+    const isCorrect = index === currentQuestion.correct_option_index;
+    if (isCorrect) {
+      if (currentStreak + 1 >= 3) {
+        playStreak();
+      } else {
+        playCorrect();
+      }
+    } else {
+      playWrong();
+    }
+
+    submitAnswer(currentQuestion.id, index, timeLeft, questionTimeLimit);
+  };
+
+  // Find points earned from store for current answer
+  useEffect(() => {
+    if (isAnswered && currentQuestion) {
+      const lastAnswer = answers.find(a => a.questionId === currentQuestion.id);
+      if (lastAnswer) {
+        setEarnedPointsDisplay(lastAnswer.pointsEarned);
+      }
+    }
+  }, [isAnswered, answers, currentQuestion]);
+
+  // Handle Fifty-Fifty Lifeline
+  const handleFiftyFifty = () => {
+    if (lifelines.fiftyFiftyUsed || isAnswered || !currentQuestion) return;
+    playClick();
+    activateFiftyFifty();
+
+    const correctIndex = currentQuestion.correct_option_index;
+    const incorrectIndices = currentQuestion.options
+      .map((_, idx) => idx)
+      .filter(idx => idx !== correctIndex);
+
+    // Shuffle and pick 2 incorrect to eliminate
+    const toEliminate = incorrectIndices.sort(() => 0.5 - Math.random()).slice(0, 2);
+    setEliminatedOptions(toEliminate);
+  };
+
+  // Handle Add Time Lifeline
+  const handleAddTime = () => {
+    if (lifelines.addTimeUsed || isAnswered || !currentQuestion) return;
+    playClick();
+    activateAddTime();
+    addTime(15);
+  };
+
+  // Move to next question or finish
+  const handleNext = () => {
+    playClick();
+    nextQuestion();
+  };
+
+  // When Quiz Finishes: calculate rewards & submit scores
+  useEffect(() => {
+    if (status === 'finished' && !resultsProcessed.current) {
+      resultsProcessed.current = true;
+      playFinished();
+
+      const now = new Date();
+      const today = getLocalDateKey(now);
+      const previousDay = getPreviousLocalDateKey(now);
+      const weekKey = getWeekKey(now);
+
+      const roundRewards = calculateRoundRewards(progress, {
+        type: competition ? 'event' : 'standard',
+        id: competition?.challengeId || 'quiz-round',
+        weekKey,
+        today,
+        previousDay,
+        correctAnswers: correctAnswersCount,
+        totalQuestions,
+        bestQuestionStreak: bestStreak,
+        answers: answers.map(a => ({ questionId: a.questionId, isCorrect: a.isCorrect })),
+        questions: questions.map(q => ({ id: q.id, category: q.category })),
+      });
+
+      setEarnedXp(roundRewards.xpEarned);
+      setProgress(roundRewards.progress);
+
+      // Submit score to Firebase
+      const playerUid = user?.uid || 'guest-' + Date.now();
+      const playerName = user?.displayName || user?.email?.split('@')[0] || 'Guest Player';
+
+      setSubmittingScore(true);
+      submitScoreToFirebase({
+        uid: playerUid,
+        name: playerName,
+        score,
+        correctAnswers: correctAnswersCount,
+        totalQuestions,
+        date: Date.now(),
+        challengeId: competition?.challengeId,
+      }).then(() => {
+        setScoreSubmitted(true);
+      }).catch((err) => {
+        console.warn('Failed to submit score to Firebase:', err);
+      }).finally(() => {
+        setSubmittingScore(false);
+      });
+    }
+  }, [status]);
+
+  // Restart quiz
+  const handlePlayAgain = () => {
+    resultsProcessed.current = false;
+    setScoreSubmitted(false);
+    playClick();
+
+    const shuffled = [...questionBank].sort(() => 0.5 - Math.random()).slice(0, 10);
+    startQuiz(shuffled);
+  };
+
+  // Exit Quiz with confirmation
+  const handleExitQuiz = () => {
+    playClick();
+    if (status === 'playing') {
+      Alert.alert(
+        'Exit Quiz?',
+        'Your current progress in this round will be lost.',
+        [
+          { text: 'Keep Playing', style: 'cancel' },
+          {
+            text: 'Exit',
+            style: 'destructive',
+            onPress: () => {
+              stopTimer();
+              resetQuiz();
+              router.replace('/(tabs)/');
+            },
+          },
+        ]
+      );
+    } else {
+      resetQuiz();
+      router.replace('/(tabs)/');
+    }
+  };
+
+  const handleShareScore = async () => {
+    playClick();
+    try {
+      await Share.share({
+        message: `I scored ${score.toLocaleString()} points with a streak of ${bestStreak} in DN'V Trivia! Can you beat my score?`,
+      });
+    } catch {
+      // ignore
+    }
+  };
+
+  // Fallback if no questions are loaded
+  if (!currentQuestion && status === 'playing') {
+    return (
+      <SafeAreaView style={styles.centerContainer}>
+        <ActivityIndicator size="large" color={COLORS.primary} />
+        <Text style={styles.loadingText}>Loading trivia challenge...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // RESULTS / GAME OVER SCREEN
+  // ═════════════════════════════════════════════════════════════════════════
+  if (status === 'finished') {
+    const accuracy = totalQuestions > 0 ? Math.round((correctAnswersCount / totalQuestions) * 100) : 0;
+    const isWin = accuracy >= 70;
+
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <ConfettiOverlay active={isWin} />
+        <ScrollView contentContainerStyle={styles.resultsContent} showsVerticalScrollIndicator={false}>
+          {/* Header celebration */}
+          <View style={styles.celebrationBox}>
+            <View style={styles.trophyCircle}>
+              <Text style={styles.trophyEmoji}>{isWin ? '🏆' : '🎯'}</Text>
+            </View>
+            <Text style={styles.resultsTitle}>
+              {accuracy === 100 ? 'Perfection!' : isWin ? 'Awesome Job!' : 'Good Effort!'}
+            </Text>
+            <Text style={styles.resultsSub}>
+              {isWin
+                ? 'You conquered this trivia round with flying colors.'
+                : 'Keep practicing to master all categories!'}
+            </Text>
+          </View>
+
+          {/* Main Score Card */}
+          <View style={styles.scoreCard}>
+            <Text style={styles.scoreCardLabel}>FINAL SCORE</Text>
+            <Text style={styles.scoreCardValue}>{score.toLocaleString()}</Text>
+            <View style={styles.xpEarnedPill}>
+              <Sparkles size={14} color="#76520D" />
+              <Text style={styles.xpEarnedText}>+{earnedXp} Explorer XP</Text>
+            </View>
+          </View>
+
+          {/* Stats Breakdown */}
+          <View style={styles.resultsStatsGrid}>
+            <View style={styles.resultsStatBox}>
+              <Text style={styles.resultsStatVal}>
+                {correctAnswersCount} / {totalQuestions}
+              </Text>
+              <Text style={styles.resultsStatLbl}>Correct</Text>
+            </View>
+
+            <View style={styles.resultsStatBox}>
+              <Text style={styles.resultsStatVal}>{accuracy}%</Text>
+              <Text style={styles.resultsStatLbl}>Accuracy</Text>
+            </View>
+
+            <View style={styles.resultsStatBox}>
+              <Text style={styles.resultsStatVal}>🔥 {bestStreak}</Text>
+              <Text style={styles.resultsStatLbl}>Best Streak</Text>
+            </View>
+          </View>
+
+          {/* Cloud Sync Status */}
+          <View style={styles.cloudScoreStatus}>
+            {submittingScore ? (
+              <View style={styles.cloudRow}>
+                <ActivityIndicator size="small" color={COLORS.blue} />
+                <Text style={styles.cloudStatusText}>Saving score to leaderboard...</Text>
+              </View>
+            ) : scoreSubmitted ? (
+              <View style={styles.cloudRow}>
+                <CheckCircle2 size={16} color="#34A853" />
+                <Text style={[styles.cloudStatusText, { color: '#34A853' }]}>
+                  Score verified & submitted to leaderboard!
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
+          {/* Actions */}
+          <View style={styles.resultsActionGroup}>
+            <TouchableOpacity style={styles.primaryActionBtn} onPress={handlePlayAgain} activeOpacity={0.85}>
+              <RotateCcw size={18} color={COLORS.dark} />
+              <Text style={styles.primaryActionBtnText}>Play Again</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.secondaryActionBtn}
+              onPress={() => {
+                resetQuiz();
+                router.replace('/(tabs)/compete');
+              }}
+              activeOpacity={0.85}
+            >
+              <Trophy size={18} color={COLORS.dark} />
+              <Text style={styles.secondaryActionBtnText}>View Leaderboard</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.shareBtn} onPress={handleShareScore} activeOpacity={0.85}>
+              <Share2 size={18} color={COLORS.blue} />
+              <Text style={styles.shareBtnText}>Share Score</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.homeBtn} onPress={handleExitQuiz} activeOpacity={0.85}>
+              <Home size={18} color={COLORS.gray} />
+              <Text style={styles.homeBtnText}>Back to Hub</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // PLAYING / ACTIVE QUIZ SCREEN
+  // ═════════════════════════════════════════════════════════════════════════
+  const diffInfo = DIFFICULTY_CONFIG[currentQuestion.difficulty] || DIFFICULTY_CONFIG.easy;
+  const progressRatio = totalQuestions > 0 ? (currentQuestionIndex + 1) / totalQuestions : 0;
+  const isTimeUrgent = timeLeft <= 5;
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      {/* Top Bar */}
+      <View style={styles.topBar}>
+        <TouchableOpacity style={styles.exitBtn} onPress={handleExitQuiz} accessibilityLabel="Exit Quiz">
+          <X size={20} color={COLORS.dark} />
+        </TouchableOpacity>
+
+        {/* Progress Bar & Counter */}
+        <View style={styles.topCenter}>
+          <Text style={styles.questionCounter}>
+            Question {currentQuestionIndex + 1} of {totalQuestions}
+          </Text>
+          <View style={styles.headerProgressBarBg}>
+            <View style={[styles.headerProgressBarFill, { width: `${progressRatio * 100}%` }]} />
+          </View>
+        </View>
+
+        {/* Live Score */}
+        <View style={styles.scoreBadge}>
+          <Text style={styles.scoreText}>{score}</Text>
+          <Text style={styles.scoreLabel}>PTS</Text>
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.quizScrollContent} showsVerticalScrollIndicator={false}>
+        {/* Streak & Timer Row */}
+        <View style={styles.statusRow}>
+          {/* Streak pill */}
+          <View style={styles.streakPill}>
+            <Flame size={18} color={currentStreak >= 3 ? '#EA4335' : '#FA7B17'} />
+            <Text style={styles.streakPillText}>
+              {currentStreak} {currentStreak >= 5 ? '🔥 1.5x' : currentStreak >= 3 ? '⚡ 1.2x' : 'Streak'}
+            </Text>
+          </View>
+
+          {/* Countdown timer */}
+          <View style={[styles.timerBadge, isTimeUrgent && styles.timerBadgeUrgent]}>
+            <Clock size={16} color={isTimeUrgent ? '#EA4335' : COLORS.blue} />
+            <Text style={[styles.timerText, isTimeUrgent && styles.timerTextUrgent]}>
+              {timeLeft}s
+            </Text>
+          </View>
+        </View>
+
+        {/* Lifelines Bar */}
+        <View style={styles.lifelinesRow}>
+          <TouchableOpacity
+            style={[
+              styles.lifelineBtn,
+              lifelines.fiftyFiftyUsed && styles.lifelineBtnUsed,
+            ]}
+            onPress={handleFiftyFifty}
+            disabled={lifelines.fiftyFiftyUsed || isAnswered}
+          >
+            <Text style={styles.lifelineIcon}>✂️</Text>
+            <Text style={styles.lifelineLabel}>
+              {lifelines.fiftyFiftyUsed ? '50:50 Used' : '50:50'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.lifelineBtn,
+              lifelines.addTimeUsed && styles.lifelineBtnUsed,
+            ]}
+            onPress={handleAddTime}
+            disabled={lifelines.addTimeUsed || isAnswered}
+          >
+            <Text style={styles.lifelineIcon}>⏳</Text>
+            <Text style={styles.lifelineLabel}>
+              {lifelines.addTimeUsed ? '+15s Used' : '+15s Time'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Question Card */}
+        <View style={styles.questionCard}>
+          <View style={styles.metaRow}>
+            <View style={styles.categoryPill}>
+              <Text style={styles.categoryPillText}>
+                {getQuestionCategoryLabel(currentQuestion.category)}
+              </Text>
+            </View>
+
+            <View style={[styles.diffPill, { backgroundColor: diffInfo.bg }]}>
+              <Text style={[styles.diffPillText, { color: diffInfo.color }]}>
+                {diffInfo.label}
+              </Text>
+            </View>
+          </View>
+
+          <Text style={styles.questionText}>{currentQuestion.question_text}</Text>
+
+          {/* Code snippet if present */}
+          {currentQuestion.code_snippet && (
+            <View style={styles.codeSnippetBox}>
+              <Text style={styles.codeSnippetText}>{currentQuestion.code_snippet}</Text>
+            </View>
+          )}
+        </View>
+
+        {/* Options List */}
+        <View style={styles.optionsList}>
+          {currentQuestion.options.map((option, index) => {
+            const isEliminated = eliminatedOptions.includes(index);
+            const isCorrect = index === currentQuestion.correct_option_index;
+            const isSelected = selectedOption === index;
+            const optColor = OPTION_COLORS[index % OPTION_COLORS.length];
+
+            const isWrong = isAnswered && isSelected && !isCorrect;
+            const isDimmed = isAnswered && !isCorrect && !isSelected;
+
+            return (
+              <TouchableOpacity
+                key={index}
+                style={[
+                  styles.optionCard,
+                  isAnswered && isCorrect && styles.optionCorrect,
+                  isWrong && styles.optionWrong,
+                  isDimmed && styles.optionDimmed,
+                  isEliminated && styles.optionEliminated,
+                ]}
+                onPress={() => handleSelectOption(index)}
+                disabled={isAnswered || isEliminated}
+                activeOpacity={0.75}
+              >
+                <View
+                  style={[
+                    styles.optionLabelBox,
+                    {
+                      backgroundColor: isAnswered && isCorrect
+                        ? '#34A853'
+                        : isWrong
+                        ? '#EA4335'
+                        : optColor.labelBg,
+                    },
+                  ]}
+                >
+                  <Text style={styles.optionLabelLetter}>{OPTION_LABELS[index]}</Text>
+                </View>
+
+                <Text
+                  style={[
+                    styles.optionText,
+                    isEliminated && styles.optionTextEliminated,
+                    isAnswered && isCorrect && styles.optionTextCorrect,
+                    isWrong && styles.optionTextWrong,
+                  ]}
+                >
+                  {option}
+                </Text>
+
+                {isAnswered && isCorrect && <CheckCircle2 size={20} color="#34A853" />}
+                {isWrong && <XCircle size={20} color="#EA4335" />}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {/* Explanation & Next Button Banner */}
+        {isAnswered && (
+          <View style={styles.explanationCard}>
+            <View style={styles.explanationHeader}>
+              <Text style={styles.explanationTitle}>
+                {selectedOption === currentQuestion.correct_option_index
+                  ? '🎉 Correct!'
+                  : selectedOption === -1
+                  ? "⏰ Time's Up!"
+                  : '❌ Incorrect'}
+              </Text>
+              {earnedPointsDisplay !== null && earnedPointsDisplay > 0 && (
+                <View style={styles.pointsEarnedBadge}>
+                  <Text style={styles.pointsEarnedText}>+{earnedPointsDisplay} pts</Text>
+                </View>
+              )}
+            </View>
+
+            {currentQuestion.explanation ? (
+              <Text style={styles.explanationBody}>{currentQuestion.explanation}</Text>
+            ) : null}
+
+            <TouchableOpacity style={styles.nextBtn} onPress={handleNext} activeOpacity={0.85}>
+              <Text style={styles.nextBtnText}>
+                {currentQuestionIndex + 1 >= totalQuestions ? 'View Results' : 'Next Question'}
+              </Text>
+              <ChevronRight size={18} color={COLORS.dark} />
+            </TouchableOpacity>
+          </View>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  centerContainer: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.md,
+  },
+  loadingText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.gray,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    backgroundColor: COLORS.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  exitBtn: {
+    padding: 6,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+  },
+  topCenter: {
+    flex: 1,
+    marginHorizontal: SPACING.md,
+    alignItems: 'center',
+  },
+  questionCounter: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.dark,
+    marginBottom: 4,
+  },
+  headerProgressBarBg: {
+    width: '100%',
+    height: 6,
+    backgroundColor: '#E2E8F0',
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  headerProgressBarFill: {
+    height: '100%',
+    backgroundColor: COLORS.primary,
+    borderRadius: 3,
+  },
+  scoreBadge: {
+    alignItems: 'center',
+    backgroundColor: '#FFF2C6',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  scoreText: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: '#76520D',
+  },
+  scoreLabel: {
+    fontSize: 8,
+    fontWeight: '800',
+    color: '#76520D',
+  },
+  quizScrollContent: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.xxl,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: SPACING.sm,
+  },
+  streakPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFF4E5',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#FCD8BA',
+  },
+  streakPillText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FA7B17',
+  },
+  timerBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  timerBadgeUrgent: {
+    backgroundColor: '#FEECEB',
+    borderColor: '#FECACA',
+  },
+  timerText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: COLORS.blue,
+  },
+  timerTextUrgent: {
+    color: '#EA4335',
+  },
+  lifelinesRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
+  lifelineBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: COLORS.surface,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.sm,
+  },
+  lifelineBtnUsed: {
+    opacity: 0.45,
+    backgroundColor: '#F1F5F9',
+  },
+  lifelineIcon: {
+    fontSize: 14,
+  },
+  lifelineLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.dark,
+  },
+  questionCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 20,
+    padding: SPACING.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: SPACING.md,
+    ...SHADOWS.sm,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: SPACING.sm,
+  },
+  categoryPill: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  categoryPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: COLORS.gray,
+    textTransform: 'uppercase',
+  },
+  diffPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  diffPillText: {
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  questionText: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.dark,
+    lineHeight: 25,
+    letterSpacing: -0.2,
+  },
+  codeSnippetBox: {
+    backgroundColor: '#0F172A',
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 10,
+  },
+  codeSnippetText: {
+    color: '#38BDF8',
+    fontFamily: 'monospace',
+    fontSize: 12,
+  },
+  optionsList: {
+    gap: 10,
+    marginBottom: SPACING.md,
+  },
+  optionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface,
+    padding: SPACING.md,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    ...SHADOWS.sm,
+  },
+  optionLabelBox: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: SPACING.sm,
+  },
+  optionLabelLetter: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    fontSize: 13,
+  },
+  optionText: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.dark,
+  },
+  optionCorrect: {
+    borderColor: '#34A853',
+    backgroundColor: '#E6F4EA',
+  },
+  optionTextCorrect: {
+    color: '#1E6A36',
+    fontWeight: '800',
+  },
+  optionWrong: {
+    borderColor: '#EA4335',
+    backgroundColor: '#FEECEB',
+  },
+  optionTextWrong: {
+    color: '#A82B20',
+    fontWeight: '800',
+  },
+  optionDimmed: {
+    opacity: 0.45,
+  },
+  optionEliminated: {
+    opacity: 0.25,
+    borderStyle: 'dashed',
+  },
+  optionTextEliminated: {
+    textDecorationLine: 'line-through',
+  },
+  explanationCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 18,
+    padding: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginTop: 4,
+    ...SHADOWS.sm,
+  },
+  explanationHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  explanationTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.dark,
+  },
+  pointsEarnedBadge: {
+    backgroundColor: '#E6F4EA',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  pointsEarnedText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#34A853',
+  },
+  explanationBody: {
+    fontSize: 13,
+    color: COLORS.gray,
+    lineHeight: 18,
+    marginBottom: SPACING.md,
+  },
+  nextBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: COLORS.primary,
+    paddingVertical: 12,
+    borderRadius: 14,
+    ...SHADOWS.sm,
+  },
+  nextBtnText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.dark,
+  },
+
+  // Results Styles
+  resultsContent: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.xl,
+    paddingBottom: SPACING.xxl,
+    alignItems: 'center',
+  },
+  celebrationBox: {
+    alignItems: 'center',
+    marginBottom: SPACING.lg,
+  },
+  trophyCircle: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: '#FFF2C6',
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: SPACING.sm,
+    ...SHADOWS.md,
+  },
+  trophyEmoji: {
+    fontSize: 40,
+  },
+  resultsTitle: {
+    fontSize: 24,
+    fontWeight: '900',
+    color: COLORS.dark,
+    letterSpacing: -0.3,
+  },
+  resultsSub: {
+    fontSize: 13,
+    color: COLORS.gray,
+    textAlign: 'center',
+    marginTop: 4,
+    paddingHorizontal: SPACING.md,
+  },
+  scoreCard: {
+    width: '100%',
+    backgroundColor: COLORS.surface,
+    borderRadius: 22,
+    padding: SPACING.lg,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: SPACING.md,
+    ...SHADOWS.sm,
+  },
+  scoreCardLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.gray,
+    letterSpacing: 1.2,
+  },
+  scoreCardValue: {
+    fontSize: 42,
+    fontWeight: '900',
+    color: COLORS.dark,
+    marginVertical: 4,
+    letterSpacing: -1,
+  },
+  xpEarnedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  xpEarnedText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#76520D',
+  },
+  resultsStatsGrid: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
+  resultsStatBox: {
+    flex: 1,
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    padding: SPACING.md,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.sm,
+  },
+  resultsStatVal: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: COLORS.dark,
+  },
+  resultsStatLbl: {
+    fontSize: 11,
+    color: COLORS.gray,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  cloudScoreStatus: {
+    marginBottom: SPACING.lg,
+    minHeight: 24,
+    justifyContent: 'center',
+  },
+  cloudRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  cloudStatusText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.gray,
+  },
+  resultsActionGroup: {
+    width: '100%',
+    gap: SPACING.sm,
+  },
+  primaryActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.primary,
+    paddingVertical: 14,
+    borderRadius: 16,
+    ...SHADOWS.sm,
+  },
+  primaryActionBtnText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.dark,
+  },
+  secondaryActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.surface,
+    paddingVertical: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  secondaryActionBtnText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.dark,
+  },
+  shareBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#EFF6FF',
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  shareBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.blue,
+  },
+  homeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+  },
+  homeBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.gray,
+  },
+});

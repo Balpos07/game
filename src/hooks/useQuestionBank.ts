@@ -1,5 +1,3 @@
-'use client';
-
 import { useEffect, useState } from 'react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { DEFAULT_TRIVIA_QUESTIONS } from '@/data/questions';
@@ -13,8 +11,8 @@ export function useQuestionBank() {
   useEffect(() => {
     const db = getFirebaseDb();
     if (!db) {
-      const timeoutId = window.setTimeout(() => setReady(true), 0);
-      return () => window.clearTimeout(timeoutId);
+      const timer = setTimeout(() => setReady(true), 0);
+      return () => clearTimeout(timer);
     }
 
     return onSnapshot(collection(db, 'questions'), snapshot => {
@@ -26,7 +24,7 @@ export function useQuestionBank() {
       setQuestions([...questionsById.values()]);
       setReady(true);
     }, error => {
-      console.error('Question bank error:', error);
+      console.warn('Question bank error:', error);
       setReady(true);
     });
   }, []);

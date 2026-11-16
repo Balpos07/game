@@ -1,9 +1,8 @@
-'use client';
-
 import { useEffect, useRef, useState } from 'react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { DEFAULT_PLAYER_PROGRESS, mergePlayerProgress, parsePlayerProgress, PLAYER_PROGRESS_KEY, type PlayerProgress } from '@/lib/playerProgress';
 import { getFirebaseDb } from '@/lib/firebase';
+import { storage } from '@/lib/storage';
 
 type CloudSync = {
   uid: string | null;
@@ -24,19 +23,20 @@ export function usePlayerProgress(uid: string | null, authLoading: boolean) {
   );
 
   useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
+    let isMounted = true;
+    (async () => {
       try {
-        const saved = window.localStorage.getItem(PLAYER_PROGRESS_KEY);
-        if (saved) setProgress(parsePlayerProgress(JSON.parse(saved)));
-        setProgressOwner(null);
+        const saved = await storage.getItem(PLAYER_PROGRESS_KEY);
+        if (saved && isMounted) setProgress(parsePlayerProgress(JSON.parse(saved)));
+        if (isMounted) setProgressOwner(null);
       } catch (error) {
         console.error('Could not load player progress:', error);
-        setCloudSync(current => ({ ...current, error: 'Saved progress on this device could not be read.' }));
+        if (isMounted) setCloudSync(current => ({ ...current, error: 'Saved progress on this device could not be read.' }));
       } finally {
-        setLocalReady(true);
+        if (isMounted) setLocalReady(true);
       }
-    }, 0);
-    return () => window.clearTimeout(timeoutId);
+    })();
+    return () => { isMounted = false; };
   }, []);
 
   useEffect(() => {
@@ -44,19 +44,21 @@ export function usePlayerProgress(uid: string | null, authLoading: boolean) {
     activeUid.current = uid;
 
     if (!uid) {
-      const timeoutId = window.setTimeout(() => {
+      let isMounted = true;
+      (async () => {
         try {
-          const guestProgress = window.localStorage.getItem(PLAYER_PROGRESS_KEY);
-          setProgress(guestProgress ? parsePlayerProgress(JSON.parse(guestProgress)) : DEFAULT_PLAYER_PROGRESS);
-          setProgressOwner(null);
+          const guestProgress = await storage.getItem(PLAYER_PROGRESS_KEY);
+          if (isMounted) {
+            setProgress(guestProgress ? parsePlayerProgress(JSON.parse(guestProgress)) : DEFAULT_PLAYER_PROGRESS);
+            setProgressOwner(null);
+            setCloudSync({ uid: null, status: 'ready', error: null });
+          }
         } catch (error) {
           console.error('Could not restore guest progress:', error);
-          setCloudSync({ uid: null, status: 'error', error: 'Guest progress on this device could not be restored.' });
-          return;
+          if (isMounted) setCloudSync({ uid: null, status: 'error', error: 'Guest progress could not be restored.' });
         }
-        setCloudSync({ uid: null, status: 'ready', error: null });
-      }, 0);
-      return () => window.clearTimeout(timeoutId);
+      })();
+      return;
     }
 
     let cancelled = false;
@@ -66,13 +68,11 @@ export function usePlayerProgress(uid: string | null, authLoading: boolean) {
       const db = getFirebaseDb();
       if (!db) throw new Error('Cloud progress is unavailable because Firebase is not configured.');
 
-      const accountLocalProgress = window.localStorage.getItem(`${PLAYER_PROGRESS_KEY}:${uid}`);
-      const guestLocalProgress = accountLocalProgress
-        ? parsePlayerProgress(JSON.parse(accountLocalProgress))
-        : (() => {
-            const guest = window.localStorage.getItem(PLAYER_PROGRESS_KEY);
-            return guest ? parsePlayerProgress(JSON.parse(guest)) : DEFAULT_PLAYER_PROGRESS;
-          })();
+      const accountLocal = await storage.getItem(`${PLAYER_PROGRESS_KEY}:${uid}`);
+      const guestLocal = await storage.getItem(PLAYER_PROGRESS_KEY);
+      const guestLocalProgress = accountLocal
+        ? parsePlayerProgress(JSON.parse(accountLocal))
+        : (guestLocal ? parsePlayerProgress(JSON.parse(guestLocal)) : DEFAULT_PLAYER_PROGRESS);
       fallbackProgress = guestLocalProgress;
 
       const profileRef = doc(db, 'profiles', uid);
@@ -116,18 +116,14 @@ export function usePlayerProgress(uid: string | null, authLoading: boolean) {
 
   useEffect(() => {
     if (!localReady || progressOwner !== uid) return;
-    try {
-      const key = uid ? `${PLAYER_PROGRESS_KEY}:${uid}` : PLAYER_PROGRESS_KEY;
-      window.localStorage.setItem(key, JSON.stringify(progress));
-    } catch (error) {
-      console.error('Could not save local player progress:', error);
-      window.setTimeout(() => {
-        setCloudSync(current => ({
-          ...current,
-          error: 'Progress could not be saved on this device. Check your browser storage settings.',
-        }));
-      }, 0);
-    }
+    (async () => {
+      try {
+        const key = uid ? `${PLAYER_PROGRESS_KEY}:${uid}` : PLAYER_PROGRESS_KEY;
+        await storage.setItem(key, JSON.stringify(progress));
+      } catch (error) {
+        console.error('Could not save local player progress:', error);
+      }
+    })();
   }, [progress, localReady, progressOwner, uid]);
 
   useEffect(() => {
@@ -141,7 +137,7 @@ export function usePlayerProgress(uid: string | null, authLoading: boolean) {
       .catch(() => undefined)
       .then(async () => {
         const db = getFirebaseDb();
-        if (!db) throw new Error('Cloud progress is unavailable because Firebase is not configured.');
+        if (!db) return;
         await setDoc(doc(db, 'profiles', uid), payload, { merge: true });
         if (activeUid.current === uid) {
           setCloudSync(current => current.uid === uid ? { ...current, error: null } : current);

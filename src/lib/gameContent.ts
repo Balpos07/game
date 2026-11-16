@@ -144,7 +144,7 @@ export const STORY_QUESTS: StoryQuest[] = [
   },
 ];
 
-export function getWeeklyEvent(date: Date): { event: WeeklyEvent; weekKey: string } {
+export function getWeeklyEvent(date: Date = new Date()): { event: WeeklyEvent; weekKey: string } {
   const mondayDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   mondayDate.setDate(mondayDate.getDate() - ((mondayDate.getDay() + 6) % 7));
   const epochMonday = Date.UTC(1970, 0, 5);
