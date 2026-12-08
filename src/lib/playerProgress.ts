@@ -1,9 +1,27 @@
-export const PLAYER_PROGRESS_KEY = 'dnv-trivia-player-progress';
+export const PLAYER_PROGRESS_KEY = 'trivia-quest-player-progress';
 export const XP_PER_LEVEL = 250;
 export const XP_PER_CORRECT_ANSWER = 5;
 export const XP_ROUND_COMPLETION_BONUS = 10;
 export const XP_PERFECT_ROUND_BONUS = 15;
 export const PLAYER_AVATARS = ['🇳🇬', '🦁', '⚽', '🎧', '🎮', '🌟'] as const;
+
+export type GameHistoryEntry = {
+  gameId: string;
+  title: string;
+  category: string;
+  score: number;
+  correctAnswers: number;
+  totalQuestions: number;
+  xpEarned: number;
+  completedAt: number;
+  challengeId?: string;
+};
+
+export type GameCategoryStats = {
+  gamesPlayed: number;
+  correctAnswers: number;
+  totalQuestions: number;
+};
 
 export type PlayerProgress = {
   xp: number;
@@ -19,6 +37,10 @@ export type PlayerProgress = {
   completedStoryQuestIds: string[];
   completedEventId: string;
   completedEventWeek: string;
+  gameHistory: GameHistoryEntry[];
+  personalBests: Record<string, number>;
+  categoryStats: Record<string, GameCategoryStats>;
+  unlockedAchievementIds: string[];
 };
 
 export type RunType = 'standard' | 'daily' | 'event' | 'story';
@@ -40,7 +62,28 @@ export const DEFAULT_PLAYER_PROGRESS: PlayerProgress = {
   completedStoryQuestIds: [],
   completedEventId: '',
   completedEventWeek: '',
+  gameHistory: [],
+  personalBests: {},
+  categoryStats: {},
+  unlockedAchievementIds: [],
 };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function isGameHistoryEntry(value: unknown): value is GameHistoryEntry {
+  if (!isRecord(value)) return false;
+  return typeof value.gameId === 'string'
+    && typeof value.title === 'string'
+    && typeof value.category === 'string'
+    && typeof value.score === 'number' && Number.isFinite(value.score) && value.score >= 0
+    && typeof value.correctAnswers === 'number' && Number.isFinite(value.correctAnswers) && value.correctAnswers >= 0
+    && typeof value.totalQuestions === 'number' && Number.isFinite(value.totalQuestions) && value.totalQuestions >= 0
+    && typeof value.xpEarned === 'number' && Number.isFinite(value.xpEarned) && value.xpEarned >= 0
+    && typeof value.completedAt === 'number' && Number.isFinite(value.completedAt)
+    && (value.challengeId === undefined || typeof value.challengeId === 'string');
+}
 
 export function parsePlayerProgress(value: unknown): PlayerProgress {
   if (!value || typeof value !== 'object') throw new Error('Saved player progress is not an object.');
@@ -53,6 +96,10 @@ export function parsePlayerProgress(value: unknown): PlayerProgress {
   const completedStoryQuestIds = progress.completedStoryQuestIds ?? [];
   const completedEventId = progress.completedEventId ?? '';
   const completedEventWeek = progress.completedEventWeek ?? '';
+  const gameHistory = progress.gameHistory ?? [];
+  const personalBests = progress.personalBests ?? {};
+  const categoryStats = progress.categoryStats ?? {};
+  const unlockedAchievementIds = progress.unlockedAchievementIds ?? [];
   if (
     typeof progress.xp !== 'number' || !Number.isFinite(progress.xp) || progress.xp < 0 ||
     typeof progress.gamesPlayed !== 'number' || !Number.isFinite(progress.gamesPlayed) || progress.gamesPlayed < 0 ||
@@ -66,7 +113,18 @@ export function parsePlayerProgress(value: unknown): PlayerProgress {
     !Array.isArray(completedDailyMissionIds) || !completedDailyMissionIds.every(id => typeof id === 'string') ||
     !Array.isArray(completedStoryQuestIds) || !completedStoryQuestIds.every(id => typeof id === 'string') ||
     typeof completedEventId !== 'string' ||
-    typeof completedEventWeek !== 'string'
+    typeof completedEventWeek !== 'string' ||
+    !Array.isArray(gameHistory) || !gameHistory.every(isGameHistoryEntry) ||
+    !isRecord(personalBests) || !Object.values(personalBests).every(score => (
+      typeof score === 'number' && Number.isFinite(score) && score >= 0
+    )) ||
+    !isRecord(categoryStats) || !Object.values(categoryStats).every(stats => (
+      isRecord(stats)
+        && typeof stats.gamesPlayed === 'number' && Number.isFinite(stats.gamesPlayed) && stats.gamesPlayed >= 0
+        && typeof stats.correctAnswers === 'number' && Number.isFinite(stats.correctAnswers) && stats.correctAnswers >= 0
+        && typeof stats.totalQuestions === 'number' && Number.isFinite(stats.totalQuestions) && stats.totalQuestions >= 0
+    )) ||
+    !Array.isArray(unlockedAchievementIds) || !unlockedAchievementIds.every(id => typeof id === 'string')
   ) {
     throw new Error('Saved player progress contains invalid values.');
   }
@@ -84,6 +142,10 @@ export function parsePlayerProgress(value: unknown): PlayerProgress {
     completedStoryQuestIds,
     completedEventId,
     completedEventWeek,
+    gameHistory,
+    personalBests: personalBests as Record<string, number>,
+    categoryStats: categoryStats as Record<string, GameCategoryStats>,
+    unlockedAchievementIds,
   };
 }
 
@@ -99,6 +161,30 @@ export function mergePlayerProgress(local: PlayerProgress, account: PlayerProgre
           ])],
         };
   const eventProgress = local.completedEventWeek > account.completedEventWeek ? local : account;
+  const mergedHistory = new Map<string, GameHistoryEntry>();
+  [...local.gameHistory, ...account.gameHistory].forEach(entry => {
+    mergedHistory.set(`${entry.gameId}:${entry.completedAt}:${entry.score}`, entry);
+  });
+  const gameHistory = [...mergedHistory.values()]
+    .sort((a, b) => b.completedAt - a.completedAt)
+    .slice(0, 100);
+  const personalBests: Record<string, number> = {};
+  new Set([...Object.keys(local.personalBests), ...Object.keys(account.personalBests)]).forEach(gameId => {
+    personalBests[gameId] = Math.max(
+      local.personalBests[gameId] ?? 0,
+      account.personalBests[gameId] ?? 0,
+    );
+  });
+  const categoryStats: Record<string, GameCategoryStats> = {};
+  new Set([...Object.keys(local.categoryStats), ...Object.keys(account.categoryStats)]).forEach(category => {
+    const localStats = local.categoryStats[category];
+    const accountStats = account.categoryStats[category];
+    categoryStats[category] = {
+      gamesPlayed: Math.max(localStats?.gamesPlayed ?? 0, accountStats?.gamesPlayed ?? 0),
+      correctAnswers: Math.max(localStats?.correctAnswers ?? 0, accountStats?.correctAnswers ?? 0),
+      totalQuestions: Math.max(localStats?.totalQuestions ?? 0, accountStats?.totalQuestions ?? 0),
+    };
+  });
   return {
     xp: Math.max(local.xp, account.xp),
     gamesPlayed: Math.max(local.gamesPlayed, account.gamesPlayed),
@@ -116,6 +202,13 @@ export function mergePlayerProgress(local: PlayerProgress, account: PlayerProgre
     ])],
     completedEventId: eventProgress.completedEventId,
     completedEventWeek: eventProgress.completedEventWeek,
+    gameHistory,
+    personalBests,
+    categoryStats,
+    unlockedAchievementIds: [...new Set([
+      ...local.unlockedAchievementIds,
+      ...account.unlockedAchievementIds,
+    ])],
   };
 }
 
@@ -145,6 +238,92 @@ export function getWeekKey(date: Date): string {
   const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
   return getLocalDateKey(monday);
+}
+
+export function calculateParticipationRewards(
+  progress: PlayerProgress,
+  run: { today: string; previousDay: string; xpEarned: number },
+): { progress: PlayerProgress; xpEarned: number } {
+  const currentMissionIds = progress.dailyMissionDate === run.today
+    ? progress.completedDailyMissionIds
+    : [];
+  const missionReward = currentMissionIds.includes('finish-a-round') ? 0 : 10;
+  const completedDailyMissionIds = [...new Set([...currentMissionIds, 'finish-a-round'])];
+  const playStreak = progress.lastPlayedDate === run.today
+    ? progress.currentDailyStreak
+    : progress.lastPlayedDate === run.previousDay
+      ? progress.currentDailyStreak + 1
+      : 1;
+  const streakBonus = progress.lastPlayedDate !== run.today && playStreak === 3 ? 10 : 0;
+  const xpEarned = Math.max(0, run.xpEarned) + missionReward + streakBonus;
+
+  return {
+    progress: {
+      ...progress,
+      xp: progress.xp + xpEarned,
+      gamesPlayed: progress.gamesPlayed + 1,
+      currentDailyStreak: playStreak,
+      bestDailyStreak: Math.max(progress.bestDailyStreak, playStreak),
+      lastPlayedDate: run.today,
+      dailyMissionDate: run.today,
+      completedDailyMissionIds,
+    },
+    xpEarned,
+  };
+}
+
+export function recordGameResult(
+  progress: PlayerProgress,
+  result: Omit<GameHistoryEntry, 'completedAt'> & { completedAt?: number },
+): PlayerProgress {
+  const entry: GameHistoryEntry = {
+    ...result,
+    completedAt: result.completedAt ?? Date.now(),
+  };
+  const gameHistory = [entry, ...progress.gameHistory]
+    .sort((a, b) => b.completedAt - a.completedAt)
+    .slice(0, 100);
+  const personalBests = {
+    ...progress.personalBests,
+    [entry.gameId]: Math.max(progress.personalBests[entry.gameId] ?? 0, entry.score),
+  };
+  const previousStats = progress.categoryStats[entry.category] ?? {
+    gamesPlayed: 0,
+    correctAnswers: 0,
+    totalQuestions: 0,
+  };
+  const categoryStats = {
+    ...progress.categoryStats,
+    [entry.category]: {
+      gamesPlayed: previousStats.gamesPlayed + 1,
+      correctAnswers: previousStats.correctAnswers + entry.correctAnswers,
+      totalQuestions: previousStats.totalQuestions + entry.totalQuestions,
+    },
+  };
+  const completedGameIds = new Set(gameHistory.map(item => item.gameId));
+  const bibleStats = categoryStats.bible;
+  const unlocks: string[] = [];
+
+  if (progress.gamesPlayed >= 1) unlocks.push('first-game');
+  if (entry.totalQuestions > 0 && entry.correctAnswers === entry.totalQuestions) unlocks.push('perfect-round');
+  if (progress.bestStreak >= 3) unlocks.push('streak-master');
+  if ((bibleStats?.correctAnswers ?? 0) >= 10) unlocks.push('bible-scholar');
+  if (
+    (entry.gameId === 'bible-a-z' || entry.gameId === 'dont-say-yes-or-no') &&
+    entry.score > 0
+  ) unlocks.push('quick-thinker');
+  if (progress.bestDailyStreak >= 3) unlocks.push('consistency-champion');
+  if (progress.bestDailyStreak >= 7) unlocks.push('seven-day-streak');
+  if (entry.challengeId) unlocks.push('challenge-master');
+  if (completedGameIds.size >= 4) unlocks.push('explorer');
+
+  return {
+    ...progress,
+    gameHistory,
+    personalBests,
+    categoryStats,
+    unlockedAchievementIds: [...new Set([...progress.unlockedAchievementIds, ...unlocks])],
+  };
 }
 
 export function calculateRoundRewards(

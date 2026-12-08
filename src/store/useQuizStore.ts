@@ -19,10 +19,11 @@ export const useQuizStore = create<QuizState>((set) => ({
   bestStreak: 0,
   status: 'idle',
   competition: null,
+  run: null,
   answers: [],
   lifelines: { fiftyFiftyUsed: false, addTimeUsed: false },
 
-  startQuiz: (questions: Question[]) => set({
+  startQuiz: (questions: Question[], run = null) => set({
     questions,
     currentQuestionIndex: 0,
     score: 0,
@@ -31,6 +32,7 @@ export const useQuizStore = create<QuizState>((set) => ({
     bestStreak: 0,
     status: 'playing',
     competition: null,
+    run,
     answers: [],
     lifelines: { fiftyFiftyUsed: false, addTimeUsed: false },
   }),
@@ -100,6 +102,7 @@ export const useQuizStore = create<QuizState>((set) => ({
     bestStreak: 0,
     status: 'idle',
     competition: null,
+    run: null,
     answers: [],
     lifelines: { fiftyFiftyUsed: false, addTimeUsed: false },
   }),

@@ -32,43 +32,108 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    match /communityContent/{contentId} {
-      allow read: if true;
-      allow create, update: if isAdmin();
-      allow delete: if false;
-    }
-
     match /leaderboard/{entryId} {
       allow read: if true;
       allow create, update: if isAuthed() && request.resource.data.uid == request.auth.uid;
       allow delete: if false;
     }
 
+    match /challengeCodes/{code} {
+      allow read: if isAuthed();
+      allow create: if isAuthed()
+        && code.matches('^[A-Z0-9]{20}$')
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.challengeId is string
+        && existsAfter(/databases/$(database)/documents/challenges/$(request.resource.data.challengeId))
+        && getAfter(/databases/$(database)/documents/challenges/$(request.resource.data.challengeId)).data.ownerUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/challenges/$(request.resource.data.challengeId)).data.gameId == request.resource.data.gameId
+        && getAfter(/databases/$(database)/documents/challenges/$(request.resource.data.challengeId)).data.itemIds == request.resource.data.itemIds
+        && request.resource.data.expiresAt == getAfter(/databases/$(database)/documents/challenges/$(request.resource.data.challengeId)).data.expiresAt;
+      allow update, delete: if false;
+    }
+
     match /challenges/{challengeId} {
-      allow read: if true;
-      allow create, update: if isAuthed();
+      function isParticipant() {
+        return isAuthed() && resource.data.participantUids.hasAny([request.auth.uid]);
+      }
+
+      function isValidJoin() {
+        let currentParticipants = resource.data.participantUids;
+        let nextParticipants = request.resource.data.participantUids;
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantUids'])
+          && nextParticipants.hasAll(currentParticipants)
+          && nextParticipants.hasAny([request.auth.uid])
+          && nextParticipants.size() <= 10
+          && (currentParticipants.hasAny([request.auth.uid])
+            ? nextParticipants.size() == currentParticipants.size()
+            : nextParticipants.size() == currentParticipants.size() + 1);
+      }
+
+      allow read: if isParticipant();
+      allow create: if isAuthed()
+        && request.resource.data.keys().hasOnly([
+          'ownerUid', 'gameId', 'itemIds', 'participantUids', 'status', 'code', 'createdAt', 'expiresAt'
+        ])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.gameId in [
+          'trivia-sprint', 'who-am-i', 'is-it-biblical', 'bible-or-bluff', 'bible-a-z',
+          'no-yes-or-no', 'explain-in-30', 'complete-scripture', 'what-would-you-do', 'ten-second-debate'
+        ]
+        && request.resource.data.itemIds is list
+        && request.resource.data.itemIds.size() >= 1
+        && request.resource.data.itemIds.size() <= 26
+        && request.resource.data.participantUids == [request.auth.uid]
+        && request.resource.data.status == 'open'
+        && request.resource.data.code is string
+        && request.resource.data.code.matches('^[A-Z0-9]{20}$')
+        && request.resource.data.createdAt is int
+        && request.resource.data.expiresAt is int
+        && request.resource.data.expiresAt > request.time.toMillis()
+        && request.resource.data.expiresAt <= request.time.toMillis() + 8 * 24 * 60 * 60 * 1000;
+      allow update: if isAuthed()
+        && resource.data.status == 'open'
+        && resource.data.expiresAt > request.time.toMillis()
+        && isValidJoin();
       allow delete: if false;
 
       match /scores/{userId} {
-        allow read: if true;
-        allow create, update: if isAuthed() && request.auth.uid == userId;
-      }
-    }
+        function parentChallenge() {
+          return get(/databases/$(database)/documents/challenges/$(challengeId)).data;
+        }
 
-    match /crews/{crewId} {
-      allow read: if true;
-      allow create: if isAuthed();
-      allow update: if isAuthed();
-      allow delete: if false;
+        function isParentParticipant() {
+          return isAuthed() && parentChallenge().participantUids.hasAny([request.auth.uid]);
+        }
 
-      match /members/{memberId} {
-        allow read: if true;
-        allow create, update: if isAuthed() && request.auth.uid == memberId;
-      }
+        function validScore() {
+          return request.resource.data.keys().hasOnly([
+              'uid', 'name', 'score', 'correctAnswers', 'totalQuestions', 'date', 'gameId'
+            ])
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.name is string
+            && request.resource.data.name.size() <= 60
+            && request.resource.data.score is int
+            && request.resource.data.score >= 0
+            && request.resource.data.correctAnswers is int
+            && request.resource.data.correctAnswers >= 0
+            && request.resource.data.totalQuestions is int
+            && request.resource.data.totalQuestions >= request.resource.data.correctAnswers
+            && request.resource.data.totalQuestions <= 50
+            && request.resource.data.date is int
+            && request.resource.data.gameId == parentChallenge().gameId;
+        }
 
-      match /dailyScores/{scoreId} {
-        allow read: if true;
-        allow create, update: if isAuthed();
+        allow read: if isParentParticipant();
+        allow create: if isAuthed()
+          && request.auth.uid == userId
+          && isParentParticipant()
+          && validScore();
+        allow update: if isAuthed()
+          && request.auth.uid == userId
+          && isParentParticipant()
+          && validScore()
+          && request.resource.data.score >= resource.data.score;
+        allow delete: if false;
       }
     }
 
@@ -85,10 +150,5 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    match /polls/current/votes/{userId} {
-      allow read: if true;
-      allow create, update: if isAuthed() && request.auth.uid == userId;
-      allow delete: if false;
-    }
   }
 }

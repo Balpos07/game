@@ -16,10 +16,17 @@ import { collection, onSnapshot, query, orderBy, limit } from 'firebase/firestor
 import { getFirebaseDb } from '@/lib/firebase';
 import { useAuth } from '@/hooks/useAuth';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
-import { createFriendChallenge, joinFriendChallenge } from '@/lib/gameServices';
 import { useQuizStore } from '@/store/useQuizStore';
 import { useQuestionBank } from '@/hooks/useQuestionBank';
 import { useRouter } from 'expo-router';
+import { GAME_CATALOG } from '@/data/games';
+import { BIBLE_LETTER_PROMPTS } from '@/data/bible-az';
+import { BIBLE_BLUFF_PROMPTS } from '@/data/bible-or-bluff';
+import { BIBLICAL_STATEMENTS } from '@/data/is-it-biblical';
+import { SCRIPTURE_COMPLETIONS } from '@/data/complete-scripture';
+import { DEBATE_PROMPTS, EXPLAIN_TOPICS, NO_YES_NO_PROMPTS, WHAT_WOULD_YOU_DO_PROMPTS } from '@/data/reflection-games';
+import { WHO_AM_I_CHARACTERS } from '@/data/who-am-i';
+import { CHALLENGE_GAME_IDS, createFriendChallenge, joinFriendChallenge, type ChallengeGameId } from '@/lib/gameServices';
 
 type LeaderboardEntry = {
   id: string;
@@ -33,6 +40,33 @@ type LeaderboardEntry = {
 };
 
 type Period = 'today' | 'week' | 'month' | 'all';
+type CreatedChallenge = Awaited<ReturnType<typeof createFriendChallenge>>;
+
+function chooseChallengeItems(gameId: ChallengeGameId, questionBank: { id: string }[]) {
+  const promptIds: Record<Exclude<ChallengeGameId, 'trivia-sprint'>, string[]> = {
+    'who-am-i': WHO_AM_I_CHARACTERS.map(item => item.id),
+    'is-it-biblical': BIBLICAL_STATEMENTS.map(item => item.id),
+    'bible-or-bluff': BIBLE_BLUFF_PROMPTS.map(item => item.id),
+    'bible-a-z': BIBLE_LETTER_PROMPTS.map(item => item.letter),
+    'no-yes-or-no': NO_YES_NO_PROMPTS.map(item => item.id),
+    'explain-in-30': EXPLAIN_TOPICS.map(item => item.id),
+    'complete-scripture': SCRIPTURE_COMPLETIONS.map(item => item.id),
+    'what-would-you-do': WHAT_WOULD_YOU_DO_PROMPTS.map(item => item.id),
+    'ten-second-debate': DEBATE_PROMPTS.map(item => item.id),
+  };
+  const sourceIds = gameId === 'trivia-sprint'
+    ? questionBank.map(question => question.id)
+    : promptIds[gameId];
+  const shuffled = [...sourceIds];
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+  }
+  const count = ['no-yes-or-no', 'explain-in-30', 'what-would-you-do', 'ten-second-debate'].includes(gameId)
+    ? 3
+    : 5;
+  return shuffled.slice(0, Math.min(count, shuffled.length));
+}
 
 export default function CompeteScreen() {
   const router = useRouter();
@@ -50,7 +84,12 @@ export default function CompeteScreen() {
   const [joinCode, setJoinCode] = useState('');
   const [challengeLoading, setChallengeLoading] = useState(false);
   const [challengeError, setChallengeError] = useState<string | null>(null);
-  const [createdCode, setCreatedCode] = useState<string | null>(null);
+  const [createdChallenge, setCreatedChallenge] = useState<CreatedChallenge | null>(null);
+  const [selectedGameId, setSelectedGameId] = useState<ChallengeGameId>('trivia-sprint');
+  const challengeGames = CHALLENGE_GAME_IDS
+    .map(id => GAME_CATALOG.find(game => game.id === id))
+    .filter((game): game is (typeof GAME_CATALOG)[number] => Boolean(game));
+  const selectedGame = GAME_CATALOG.find(game => game.id === selectedGameId);
 
   useEffect(() => {
     const db = getFirebaseDb();
@@ -94,19 +133,17 @@ export default function CompeteScreen() {
   const restScores = filteredScores.slice(3, 25);
 
   const handleCreateChallenge = async () => {
-    if (!user) {
-      setChallengeError('Sign in to create a friend challenge.');
+    if (!user || user.isAnonymous) {
+      setChallengeError('Sign in with email or Google to create a friend challenge.');
       return;
     }
     try {
       playClick();
       setChallengeLoading(true);
       setChallengeError(null);
-      // Pick 5 random questions
-      const randomFive = [...questionBank].sort(() => 0.5 - Math.random()).slice(0, 5);
-      const qIds = randomFive.map(q => q.id);
-      const res = await createFriendChallenge(user.uid, qIds, 'mixed');
-      setCreatedCode(res.code);
+      const itemIds = chooseChallengeItems(selectedGameId, questionBank);
+      const res = await createFriendChallenge(user.uid, selectedGameId, itemIds);
+      setCreatedChallenge(res);
     } catch (err: unknown) {
       setChallengeError(err instanceof Error ? err.message : 'Could not create challenge');
     } finally {
@@ -116,18 +153,46 @@ export default function CompeteScreen() {
 
   const handleShareChallenge = async (code: string) => {
     try {
+      const title = selectedGame?.title ?? 'a game';
       await Share.share({
-        message: `🔥 Challenge me in DN'V Trivia! Use code: ${code} to play the same 5 questions!`,
+        message: `Join my ${title} friend challenge in THE UNPACKING: Play Along. Enter code ${code} to play the same prompts.`,
       });
-    } catch {
-      // ignore
+      setChallengeError(null);
+    } catch (error) {
+      setChallengeError(error instanceof Error ? error.message : 'Could not share the challenge code.');
     }
+  };
+
+  const playChallenge = (challenge: CreatedChallenge) => {
+    if (challenge.gameId === 'trivia-sprint') {
+      const questionsById = new Map(questionBank.map(question => [question.id, question]));
+      const selectedQuestions = challenge.itemIds
+        .map(id => questionsById.get(id))
+        .filter((question): question is (typeof questionBank)[number] => Boolean(question));
+      if (selectedQuestions.length !== challenge.itemIds.length) {
+        setChallengeError('Some trivia prompts for this challenge are not available on this device.');
+        return;
+      }
+      startQuiz(selectedQuestions);
+      setCompetition({ challengeId: challenge.challengeId, shareCode: challenge.code });
+      router.push('/quiz');
+      return;
+    }
+
+    router.push({
+      pathname: '/games/[mode]',
+      params: {
+        mode: challenge.gameId,
+        challengeId: challenge.challengeId,
+        itemIds: challenge.itemIds.join(','),
+      },
+    });
   };
 
   const handleJoinChallenge = async () => {
     if (!joinCode.trim()) return;
-    if (!user) {
-      setChallengeError('Sign in to join friend challenges.');
+    if (!user || user.isAnonymous) {
+      setChallengeError('Sign in with email or Google to join friend challenges.');
       return;
     }
     try {
@@ -135,13 +200,27 @@ export default function CompeteScreen() {
       setChallengeLoading(true);
       setChallengeError(null);
       const res = await joinFriendChallenge(user.uid, joinCode.trim());
-      const selectedQuestions = questionBank.filter(q => res.questionIds.includes(q.id));
-      if (selectedQuestions.length === 0) {
-        throw new Error('Challenge questions not found in bank.');
+      if (res.gameId === 'trivia-sprint') {
+        const questionsById = new Map(questionBank.map(question => [question.id, question]));
+        const selectedQuestions = res.itemIds
+          .map(id => questionsById.get(id))
+          .filter((question): question is (typeof questionBank)[number] => Boolean(question));
+        if (selectedQuestions.length !== res.itemIds.length) {
+          throw new Error('Some trivia prompts for this challenge are not available on this device.');
+        }
+        startQuiz(selectedQuestions);
+        setCompetition({ challengeId: res.challengeId, shareCode: joinCode.trim().toUpperCase() });
+        router.push('/quiz');
+      } else {
+        router.push({
+          pathname: '/games/[mode]',
+          params: {
+            mode: res.gameId,
+            challengeId: res.challengeId,
+            itemIds: res.itemIds.join(','),
+          },
+        });
       }
-      setCompetition({ challengeId: res.challengeId, shareCode: joinCode.trim().toUpperCase() });
-      startQuiz(selectedQuestions);
-      router.push('/quiz');
     } catch (err: unknown) {
       setChallengeError(err instanceof Error ? err.message : 'Could not join challenge');
     } finally {
@@ -219,7 +298,7 @@ export default function CompeteScreen() {
                 <Text style={styles.emptySubtitle}>Play a trivia round to claim the #1 spot!</Text>
                 <TouchableOpacity
                   style={styles.playNowBtn}
-                  onPress={() => router.push('/(tabs)/')}
+                  onPress={() => router.push('/(tabs)')}
                 >
                   <Text style={styles.playNowBtnText}>Play Now</Text>
                 </TouchableOpacity>
@@ -311,36 +390,72 @@ export default function CompeteScreen() {
                 <Text style={styles.cardTitle}>Create a Friend Challenge</Text>
               </View>
               <Text style={styles.cardDesc}>
-                Pick a 5-question round and challenge friends to beat your high score!
+                Choose any game mode. Your friends get the same prompts, and you can compare results afterward.
               </Text>
 
-              {createdCode ? (
+              {createdChallenge ? (
                 <View style={styles.codeSuccessBox}>
+                  <Text style={styles.createdGameTitle}>
+                    {GAME_CATALOG.find(game => game.id === createdChallenge.gameId)?.title ?? 'Friend challenge'}
+                  </Text>
                   <Text style={styles.codeLabel}>YOUR CHALLENGE CODE</Text>
-                  <Text style={styles.codeText}>{createdCode}</Text>
+                  <Text selectable style={styles.codeText}>{createdChallenge.code}</Text>
                   <TouchableOpacity
                     style={styles.shareCodeBtn}
-                    onPress={() => handleShareChallenge(createdCode)}
+                    onPress={() => handleShareChallenge(createdChallenge.code)}
                   >
                     <Share2 size={16} color="#FFFFFF" />
                     <Text style={styles.shareCodeBtnText}>Share Code with Friends</Text>
                   </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.playChallengeBtn}
+                    onPress={() => playChallenge(createdChallenge)}
+                  >
+                    <Text style={styles.playChallengeText}>Play the same prompts</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={() => setCreatedChallenge(null)}
+                  >
+                    <Text style={styles.newChallengeText}>Create another challenge</Text>
+                  </TouchableOpacity>
                 </View>
               ) : (
-                <TouchableOpacity
-                  style={styles.createBtn}
-                  onPress={handleCreateChallenge}
-                  disabled={challengeLoading}
-                >
-                  {challengeLoading ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <>
-                      <Sparkles size={16} color="#FFFFFF" />
-                      <Text style={styles.createBtnText}>Generate Challenge Code</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
+                <>
+                  <Text style={styles.selectorLabel}>Select a game</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.challengeGamesRow}>
+                    {challengeGames.map(game => (
+                      <TouchableOpacity
+                        key={game.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: selectedGameId === game.id }}
+                        style={[styles.gameChoice, selectedGameId === game.id && styles.gameChoiceSelected]}
+                        onPress={() => setSelectedGameId(game.id as ChallengeGameId)}
+                      >
+                        <Text style={styles.gameChoiceEmoji}>{game.emoji}</Text>
+                        <Text style={[styles.gameChoiceText, selectedGameId === game.id && styles.gameChoiceTextSelected]}>
+                          {game.title}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                  <Text style={styles.selectedGameDesc}>{selectedGame?.description}</Text>
+                  <TouchableOpacity
+                    style={styles.createBtn}
+                    onPress={handleCreateChallenge}
+                    disabled={challengeLoading}
+                  >
+                    {challengeLoading ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <>
+                        <Sparkles size={16} color="#FFFFFF" />
+                        <Text style={styles.createBtnText}>Generate Challenge Code</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </>
               )}
             </View>
 
@@ -351,16 +466,19 @@ export default function CompeteScreen() {
                 <Text style={styles.cardTitle}>Join a Friend Challenge</Text>
               </View>
               <Text style={styles.cardDesc}>
-                Enter the code given by your friend to play their exact 5 trivia questions.
+                Enter the 20-character code to play the same game and prompts as your friend.
               </Text>
 
               <TextInput
+                accessibilityLabel="Friend challenge code"
                 style={styles.input}
-                placeholder="Enter Challenge Code..."
+                placeholder="Enter challenge code"
                 placeholderTextColor="#94A3B8"
                 value={joinCode}
                 onChangeText={setJoinCode}
                 autoCapitalize="characters"
+                autoCorrect={false}
+                maxLength={20}
               />
 
               {challengeError && (
@@ -656,6 +774,25 @@ const styles = StyleSheet.create({
     color: COLORS.gray,
     lineHeight: 18,
   },
+  selectorLabel: { color: COLORS.dark, fontSize: 12, fontWeight: '800' },
+  challengeGamesRow: { gap: SPACING.sm, paddingVertical: 2 },
+  gameChoice: {
+    width: 112,
+    minHeight: 76,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: COLORS.background,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderRadius: 14,
+    padding: SPACING.sm,
+  },
+  gameChoiceSelected: { backgroundColor: COLORS.primaryLight, borderColor: COLORS.primaryDark },
+  gameChoiceEmoji: { fontSize: 19 },
+  gameChoiceText: { color: COLORS.dark, fontSize: 9, lineHeight: 12, fontWeight: '800', textAlign: 'center' },
+  gameChoiceTextSelected: { color: COLORS.primaryDark },
+  selectedGameDesc: { color: COLORS.gray, fontSize: 10, lineHeight: 15 },
   createBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -685,6 +822,7 @@ const styles = StyleSheet.create({
     color: '#8A6D00',
     letterSpacing: 1,
   },
+  createdGameTitle: { color: COLORS.dark, fontSize: 14, fontWeight: '900' },
   codeText: {
     fontSize: 28,
     fontWeight: '900',
@@ -705,6 +843,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
+  playChallengeBtn: {
+    width: '100%',
+    minHeight: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.white,
+    borderRadius: 12,
+  },
+  playChallengeText: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
+  newChallengeText: { color: COLORS.blueDark, fontSize: 10, fontWeight: '800', paddingVertical: 4 },
   input: {
     backgroundColor: COLORS.background,
     borderWidth: 1.5,

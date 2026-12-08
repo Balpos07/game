@@ -32,6 +32,11 @@ export interface Lifelines {
   addTimeUsed: boolean;
 }
 
+export type QuizRun = {
+  type: 'standard' | 'daily' | 'event' | 'story';
+  id: string;
+};
+
 export interface QuizState {
   questions: Question[];
   currentQuestionIndex: number;
@@ -41,6 +46,7 @@ export interface QuizState {
   bestStreak: number;
   status: 'idle' | 'playing' | 'finished';
   competition: { challengeId: string; shareCode: string } | null;
+  run: QuizRun | null;
   lifelines: Lifelines;
   answers: {
     questionId: string;
@@ -51,7 +57,7 @@ export interface QuizState {
   }[];
   
   // Actions
-  startQuiz: (questions: Question[]) => void;
+  startQuiz: (questions: Question[], run?: QuizRun | null) => void;
   setCompetition: (competition: { challengeId: string; shareCode: string } | null) => void;
   submitAnswer: (questionId: string, selectedOptionIndex: number, timeRemainingSecs: number, totalTimeLimitSecs: number) => void;
   nextQuestion: () => void;

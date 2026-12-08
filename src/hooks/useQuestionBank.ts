@@ -7,6 +7,7 @@ import type { Question } from '@/types/quiz';
 export function useQuestionBank() {
   const [questions, setQuestions] = useState(DEFAULT_TRIVIA_QUESTIONS);
   const [ready, setReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const db = getFirebaseDb();
@@ -22,12 +23,14 @@ export function useQuestionBank() {
         questionsById.set(question.id, question);
       });
       setQuestions([...questionsById.values()]);
+      setError(null);
       setReady(true);
     }, error => {
       console.warn('Question bank error:', error);
+      setError('Online questions are unavailable. You can keep playing with the built-in question pack.');
       setReady(true);
     });
   }, []);
 
-  return { questions, ready };
+  return { questions, ready, error };
 }

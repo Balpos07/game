@@ -40,9 +40,11 @@ import {
   getLocalDateKey,
   getPreviousLocalDateKey,
   getWeekKey,
+  recordGameResult,
   type PlayerProgress,
 } from '@/lib/playerProgress';
 import ConfettiOverlay from '@/components/ConfettiOverlay';
+import { ChallengeResultsPanel } from '@/components/games/GameFrame';
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D'];
 
@@ -77,6 +79,7 @@ export default function QuizScreen() {
     competition,
     answers,
     lifelines,
+    run,
     submitAnswer,
     nextQuestion,
     activateFiftyFifty,
@@ -95,6 +98,7 @@ export default function QuizScreen() {
   const [eliminatedOptions, setEliminatedOptions] = useState<number[]>([]);
   const [scoreSubmitted, setScoreSubmitted] = useState(false);
   const [submittingScore, setSubmittingScore] = useState(false);
+  const [scoreSubmissionError, setScoreSubmissionError] = useState<string | null>(null);
   const [earnedPointsDisplay, setEarnedPointsDisplay] = useState<number | null>(null);
 
   // Rewards state
@@ -200,8 +204,8 @@ export default function QuizScreen() {
       const weekKey = getWeekKey(now);
 
       const roundRewards = calculateRoundRewards(progress, {
-        type: competition ? 'event' : 'standard',
-        id: competition?.challengeId || 'quiz-round',
+        type: run?.type || 'standard',
+        id: run?.id || competition?.challengeId || 'quiz-round',
         weekKey,
         today,
         previousDay,
@@ -213,7 +217,17 @@ export default function QuizScreen() {
       });
 
       setEarnedXp(roundRewards.xpEarned);
-      setProgress(roundRewards.progress);
+      const categories = [...new Set(questions.map(question => question.category))];
+      setProgress(recordGameResult(roundRewards.progress, {
+        gameId: 'trivia-sprint',
+        title: 'Trivia Sprint',
+        category: categories.length === 1 ? categories[0] : 'mixed',
+        score,
+        correctAnswers: correctAnswersCount,
+        totalQuestions,
+        xpEarned: roundRewards.xpEarned,
+        challengeId: competition?.challengeId,
+      }));
 
       // Submit score to Firebase
       const playerUid = user?.uid || 'guest-' + Date.now();
@@ -228,10 +242,14 @@ export default function QuizScreen() {
         totalQuestions,
         date: Date.now(),
         challengeId: competition?.challengeId,
-      }).then(() => {
+        gameId: 'trivia-sprint',
+      }).then(result => {
+        if (!result.success) throw new Error(result.error ?? 'Score could not be submitted.');
         setScoreSubmitted(true);
+        setScoreSubmissionError(null);
       }).catch((err) => {
         console.warn('Failed to submit score to Firebase:', err);
+        setScoreSubmissionError(err instanceof Error ? err.message : 'Score could not be submitted.');
       }).finally(() => {
         setSubmittingScore(false);
       });
@@ -242,6 +260,7 @@ export default function QuizScreen() {
   const handlePlayAgain = () => {
     resultsProcessed.current = false;
     setScoreSubmitted(false);
+    setScoreSubmissionError(null);
     playClick();
 
     const shuffled = [...questionBank].sort(() => 0.5 - Math.random()).slice(0, 10);
@@ -263,14 +282,14 @@ export default function QuizScreen() {
             onPress: () => {
               stopTimer();
               resetQuiz();
-              router.replace('/(tabs)/');
+              router.replace('/(tabs)');
             },
           },
         ]
       );
     } else {
       resetQuiz();
-      router.replace('/(tabs)/');
+      router.replace('/(tabs)');
     }
   };
 
@@ -278,7 +297,9 @@ export default function QuizScreen() {
     playClick();
     try {
       await Share.share({
-        message: `I scored ${score.toLocaleString()} points with a streak of ${bestStreak} in DN'V Trivia! Can you beat my score?`,
+        message: competition
+          ? `I scored ${score.toLocaleString()} points with a streak of ${bestStreak} in my THE UNPACKING: Play Along friend challenge. Use code ${competition.shareCode} to play the same questions.`
+          : `I scored ${score.toLocaleString()} points with a streak of ${bestStreak} in THE UNPACKING: Play Along. Can you beat my score?`,
       });
     } catch {
       // ignore
@@ -327,7 +348,7 @@ export default function QuizScreen() {
             <Text style={styles.scoreCardValue}>{score.toLocaleString()}</Text>
             <View style={styles.xpEarnedPill}>
               <Sparkles size={14} color="#76520D" />
-              <Text style={styles.xpEarnedText}>+{earnedXp} Explorer XP</Text>
+              <Text style={styles.xpEarnedText}>+{earnedXp} Play Along XP</Text>
             </View>
           </View>
 
@@ -362,11 +383,25 @@ export default function QuizScreen() {
               <View style={styles.cloudRow}>
                 <CheckCircle2 size={16} color="#34A853" />
                 <Text style={[styles.cloudStatusText, { color: '#34A853' }]}>
-                  Score verified & submitted to leaderboard!
+                  Score saved to leaderboard!
                 </Text>
               </View>
+            ) : scoreSubmissionError ? (
+              <Text accessibilityRole="alert" style={styles.cloudStatusText}>{scoreSubmissionError}</Text>
             ) : null}
           </View>
+          {competition && (
+            <ChallengeResultsPanel
+              challengeId={competition.challengeId}
+              userId={user?.uid ?? ''}
+              submissionMessage={submittingScore
+                ? 'Saving your challenge result…'
+                : scoreSubmitted
+                  ? 'Your result is saved to this friend challenge.'
+                  : scoreSubmissionError}
+              submissionError={Boolean(scoreSubmissionError)}
+            />
+          )}
 
           {/* Actions */}
           <View style={styles.resultsActionGroup}>
@@ -394,7 +429,7 @@ export default function QuizScreen() {
 
             <TouchableOpacity style={styles.homeBtn} onPress={handleExitQuiz} activeOpacity={0.85}>
               <Home size={18} color={COLORS.gray} />
-              <Text style={styles.homeBtnText}>Back to Hub</Text>
+              <Text style={styles.homeBtnText}>Back to Home</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>

@@ -1,0 +1,327 @@
+import React, { useEffect, useState, type ReactNode } from 'react';
+import {
+  ActivityIndicator,
+  SafeAreaView,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { ArrowLeft, Share2 } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { collection, onSnapshot } from 'firebase/firestore';
+import { COLORS, SPACING } from '@/constants/theme';
+import { getFirebaseDb } from '@/lib/firebase';
+import { useAuth } from '@/hooks/useAuth';
+import type { ChallengeScoreSync } from '@/hooks/useGameProgress';
+
+type GameFrameProps = {
+  title: string;
+  subtitle: string;
+  current: number;
+  total: number;
+  score: number;
+  children: ReactNode;
+};
+
+export function GameFrame({ title, subtitle, current, total, score, children }: GameFrameProps) {
+  const router = useRouter();
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <View style={styles.topBar}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Return to game library"
+          style={styles.backButton}
+          onPress={() => router.replace('/(tabs)/games')}
+        >
+          <ArrowLeft size={20} color={COLORS.dark} />
+        </TouchableOpacity>
+        <View style={styles.topBarCopy}>
+          <Text style={styles.topTitle}>{title}</Text>
+          <Text style={styles.topSubtitle}>{subtitle}</Text>
+        </View>
+        <View style={styles.scoreBadge}>
+          <Text style={styles.scoreBadgeText}>{score}</Text>
+        </View>
+      </View>
+      <View style={styles.progressWrap}>
+        <View style={styles.progressRow}>
+          <Text style={styles.progressText}>ROUND {Math.min(current, total)} OF {total}</Text>
+          <Text style={styles.progressText}>{Math.round((Math.min(current, total) / total) * 100)}%</Text>
+        </View>
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${(Math.min(current, total) / total) * 100}%` }]} />
+        </View>
+      </View>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {children}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+type GameSummaryProps = {
+  title: string;
+  message: string;
+  score: number;
+  xp: number;
+  correct?: number;
+  total?: number;
+  onReplay?: () => void;
+  challengeId?: string;
+  challengeScoreSync?: ChallengeScoreSync;
+};
+
+export function ChallengeResultsPanel({
+  challengeId,
+  userId,
+  submissionMessage,
+  submissionError,
+}: {
+  challengeId: string;
+  userId: string;
+  submissionMessage?: string | null;
+  submissionError?: boolean;
+}) {
+  const [scores, setScores] = useState<{ uid: string; name: string; score: number }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const db = getFirebaseDb();
+    if (!db) {
+      setError('Challenge comparison is unavailable because Firebase is not configured.');
+      setLoading(false);
+      return undefined;
+    }
+
+    return onSnapshot(
+      collection(db, 'challenges', challengeId, 'scores'),
+      snapshot => {
+        const entries = snapshot.docs.map(document => {
+          const data = document.data();
+          return {
+            uid: document.id,
+            name: typeof data.name === 'string' ? data.name : 'Player',
+            score: typeof data.score === 'number' ? data.score : 0,
+          };
+        }).sort((left, right) => right.score - left.score);
+        setScores(entries);
+        setError(null);
+        setLoading(false);
+      },
+      snapshotError => {
+        console.warn('Friend challenge comparison error:', snapshotError);
+        setError('Could not load scores for this friend challenge.');
+        setLoading(false);
+      },
+    );
+  }, [challengeId]);
+
+  return (
+    <View style={styles.challengeCard}>
+      <Text style={styles.challengeTitle}>Friend challenge</Text>
+      <Text style={styles.challengeCode}>CODE {challengeId.toUpperCase()}</Text>
+      {submissionMessage && (
+        <Text
+          accessibilityRole={submissionError ? 'alert' : undefined}
+          style={submissionError ? styles.challengeError : styles.challengeStatus}
+        >
+          {submissionMessage}
+        </Text>
+      )}
+      {loading ? (
+        <ActivityIndicator color={COLORS.primaryDark} />
+      ) : scores.length > 0 ? scores.map((entry, index) => (
+        <View key={entry.uid} style={styles.challengeScoreRow}>
+          <Text style={styles.challengeRank}>#{index + 1}</Text>
+          <Text style={styles.challengePlayer} numberOfLines={1}>
+            {entry.uid === userId ? 'You' : entry.name}
+          </Text>
+          <Text style={styles.challengeScore}>{entry.score.toLocaleString()}</Text>
+        </View>
+      )) : (
+        <Text style={styles.challengeStatus}>No scores yet—your friend’s result will appear here.</Text>
+      )}
+      {error && <Text accessibilityRole="alert" style={styles.challengeError}>{error}</Text>}
+    </View>
+  );
+}
+
+export function GameSummary({
+  title,
+  message,
+  score,
+  xp,
+  correct,
+  total,
+  onReplay,
+  challengeId,
+  challengeScoreSync,
+}: GameSummaryProps) {
+  const router = useRouter();
+  const { user } = useAuth();
+  const [shareError, setShareError] = useState<string | null>(null);
+
+  const shareScore = async () => {
+    const text = challengeId
+      ? `I scored ${score.toLocaleString()} in ${title} on THE UNPACKING: Play Along. Join the same friend challenge with code ${challengeId.toUpperCase()}.`
+      : `I scored ${score.toLocaleString()} in ${title} on THE UNPACKING: Play Along. Think you can beat it?`;
+    try {
+      await Share.share({ message: text });
+      setShareError(null);
+    } catch (error) {
+      setShareError(error instanceof Error ? error.message : 'Could not share your result.');
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <ScrollView contentContainerStyle={styles.summaryContent}>
+        <View style={styles.summaryMark}>
+          <Text style={styles.summaryEmoji}>✨</Text>
+        </View>
+        <Text style={styles.summaryTitle}>{title}</Text>
+        <Text style={styles.summaryMessage}>{message}</Text>
+        <View style={styles.summaryCard}>
+          <Text style={styles.summaryLabel}>YOUR SCORE</Text>
+          <Text style={styles.summaryScore}>{score}</Text>
+          <Text style={styles.summaryXp}>+{xp} Play Along XP</Text>
+        </View>
+        {correct !== undefined && total !== undefined && total > 0 && (
+          <View style={styles.summaryStats}>
+            <Text style={styles.summaryStat}>{correct} / {total} correct</Text>
+            <Text style={styles.summaryStat}>{Math.round((correct / total) * 100)}% accuracy</Text>
+          </View>
+        )}
+        {challengeId && (
+          <ChallengeResultsPanel
+            challengeId={challengeId}
+            userId={user?.uid ?? ''}
+            submissionMessage={challengeScoreSync?.message}
+            submissionError={challengeScoreSync?.status === 'error'}
+          />
+        )}
+        <TouchableOpacity accessibilityRole="button" style={styles.shareButton} onPress={shareScore}>
+          <Share2 size={16} color={COLORS.blueDark} />
+          <Text style={styles.shareText}>{challengeId ? 'Share challenge result' : 'Share your score'}</Text>
+        </TouchableOpacity>
+        {shareError && <Text accessibilityRole="alert" style={styles.challengeError}>{shareError}</Text>}
+        {onReplay && (
+          <TouchableOpacity accessibilityRole="button" style={styles.replayButton} onPress={onReplay}>
+            <Text style={styles.replayText}>Play again</Text>
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity
+          accessibilityRole="button"
+          style={styles.homeButton}
+          onPress={() => router.replace('/(tabs)/games')}
+        >
+          <Text style={styles.homeText}>Back to Games</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: COLORS.background },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    padding: SPACING.lg,
+    backgroundColor: COLORS.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.background,
+    borderRadius: 13,
+  },
+  topBarCopy: { flex: 1 },
+  topTitle: { fontSize: 18, fontWeight: '900', color: COLORS.dark },
+  topSubtitle: { marginTop: 2, fontSize: 11, color: COLORS.gray },
+  scoreBadge: {
+    minWidth: 40,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primaryLight,
+    borderRadius: 12,
+    paddingHorizontal: 8,
+  },
+  scoreBadgeText: { fontSize: 13, fontWeight: '900', color: COLORS.dark },
+  progressWrap: { paddingHorizontal: SPACING.lg, paddingTop: SPACING.md, gap: 7 },
+  progressRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  progressText: { fontSize: 9, fontWeight: '900', letterSpacing: 0.6, color: COLORS.gray },
+  progressTrack: { height: 6, backgroundColor: COLORS.border, borderRadius: 6, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 6 },
+  content: { flexGrow: 1, padding: SPACING.lg, gap: SPACING.lg },
+  summaryContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: SPACING.xl, gap: SPACING.md },
+  summaryMark: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 24 },
+  summaryEmoji: { fontSize: 32 },
+  summaryTitle: { color: COLORS.dark, fontSize: 24, fontWeight: '900', textAlign: 'center' },
+  summaryMessage: { color: COLORS.gray, fontSize: 13, textAlign: 'center', lineHeight: 19 },
+  summaryCard: {
+    width: '100%',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 20,
+    padding: SPACING.xl,
+  },
+  summaryLabel: { color: COLORS.gray, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
+  summaryScore: { color: COLORS.dark, fontSize: 42, fontWeight: '900', marginTop: 4 },
+  summaryXp: { color: COLORS.primaryDark, fontSize: 13, fontWeight: '900', marginTop: 4 },
+  summaryStats: { width: '100%', flexDirection: 'row', justifyContent: 'space-around' },
+  summaryStat: { color: COLORS.dark, fontSize: 12, fontWeight: '800' },
+  challengeCard: {
+    width: '100%',
+    gap: SPACING.sm,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 18,
+    padding: SPACING.md,
+  },
+  challengeTitle: { color: COLORS.dark, fontSize: 13, fontWeight: '900' },
+  challengeCode: { color: COLORS.blueDark, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  challengeStatus: { color: COLORS.gray, fontSize: 10, lineHeight: 15 },
+  challengeError: { color: COLORS.redDark, fontSize: 10, lineHeight: 15 },
+  challengeScoreRow: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
+  challengeRank: { width: 25, color: COLORS.gray, fontSize: 10, fontWeight: '900' },
+  challengePlayer: { flex: 1, color: COLORS.dark, fontSize: 11, fontWeight: '800' },
+  challengeScore: { color: COLORS.dark, fontSize: 11, fontWeight: '900' },
+  shareButton: {
+    width: '100%',
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+    backgroundColor: COLORS.blueLight,
+    borderRadius: 13,
+  },
+  shareText: { color: COLORS.blueDark, fontSize: 12, fontWeight: '900' },
+  replayButton: {
+    width: '100%',
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primary,
+    borderRadius: 14,
+  },
+  replayText: { color: COLORS.dark, fontSize: 14, fontWeight: '900' },
+  homeButton: { minHeight: 42, justifyContent: 'center', paddingHorizontal: SPACING.lg },
+  homeText: { color: COLORS.gray, fontSize: 13, fontWeight: '800' },
+});

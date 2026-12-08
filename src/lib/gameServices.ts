@@ -2,16 +2,15 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
   setDoc,
   updateDoc,
   arrayUnion,
-  increment,
+  writeBatch,
   query,
   orderBy,
   limit,
 } from 'firebase/firestore';
-import { getFirebaseDb } from './firebase';
+import { getFirebaseAuth, getFirebaseDb } from './firebase';
 
 export type ScoreSubmission = {
   uid: string;
@@ -21,12 +20,33 @@ export type ScoreSubmission = {
   totalQuestions: number;
   date: number;
   challengeId?: string;
+  gameId?: string;
 };
+
+export const CHALLENGE_GAME_IDS = [
+  'trivia-sprint',
+  'who-am-i',
+  'is-it-biblical',
+  'bible-or-bluff',
+  'bible-a-z',
+  'no-yes-or-no',
+  'explain-in-30',
+  'complete-scripture',
+  'what-would-you-do',
+  'ten-second-debate',
+] as const;
+
+export type ChallengeGameId = (typeof CHALLENGE_GAME_IDS)[number];
 
 export async function submitScoreToFirebase(submission: ScoreSubmission): Promise<{ success: boolean; error?: string }> {
   const db = getFirebaseDb();
   if (!db) {
     return { success: false, error: 'Firebase not configured' };
+  }
+
+  const auth = getFirebaseAuth();
+  if (!auth?.currentUser || auth.currentUser.uid !== submission.uid) {
+    return { success: false, error: 'Sign in to save scores to the leaderboard.' };
   }
 
   const today = new Date().toISOString().slice(0, 10);
@@ -37,14 +57,18 @@ export async function submitScoreToFirebase(submission: ScoreSubmission): Promis
     correctAnswers: submission.correctAnswers,
     totalQuestions: submission.totalQuestions,
     date: Date.now(),
-    verified: true,
+    gameId: submission.gameId ?? 'trivia-sprint',
   };
 
   try {
     // 1. If it's a friend challenge score
     if (submission.challengeId) {
       const scoreRef = doc(db, 'challenges', submission.challengeId, 'scores', submission.uid);
-      await setDoc(scoreRef, entry, { merge: true });
+      const currentScore = await getDoc(scoreRef);
+      if (currentScore.exists() && (currentScore.data().score ?? 0) >= submission.score) {
+        return { success: true };
+      }
+      await setDoc(scoreRef, entry);
       return { success: true };
     }
 
@@ -55,15 +79,6 @@ export async function submitScoreToFirebase(submission: ScoreSubmission): Promis
       await setDoc(dailyScoreRef, entry);
     }
 
-    // 3. If user is in a crew, submit to crew daily board
-    const profileRef = doc(db, 'profiles', submission.uid);
-    const profileSnap = await getDoc(profileRef);
-    const crewId = profileSnap.data()?.crewId;
-    if (crewId && typeof crewId === 'string') {
-      const crewScoreRef = doc(db, 'crews', crewId, 'dailyScores', `${submission.uid}_${today}`);
-      await setDoc(crewScoreRef, entry, { merge: true });
-    }
-
     return { success: true };
   } catch (err: unknown) {
     console.warn('Score submission error:', err);
@@ -71,51 +86,96 @@ export async function submitScoreToFirebase(submission: ScoreSubmission): Promis
   }
 }
 
-export async function createFriendChallenge(ownerUid: string, questionIds: string[], category: string = 'mixed') {
+export async function createFriendChallenge(
+  ownerUid: string,
+  gameId: ChallengeGameId,
+  itemIds: string[],
+) {
   const db = getFirebaseDb();
   if (!db) throw new Error('Firebase not configured');
+  if (getFirebaseAuth()?.currentUser?.uid !== ownerUid) {
+    throw new Error('Sign in with the account creating this challenge.');
+  }
+  if (!CHALLENGE_GAME_IDS.includes(gameId)) throw new Error('Choose a supported game mode.');
+  if (
+    itemIds.length === 0
+    || itemIds.length > 26
+    || itemIds.some(itemId => typeof itemId !== 'string' || itemId.length === 0 || itemId.length > 100)
+    || new Set(itemIds).size !== itemIds.length
+  ) {
+    throw new Error('The challenge needs a valid set of unique game prompts.');
+  }
 
-  const randomHex = Math.random().toString(36).substring(2, 10).toUpperCase();
-  const challengeId = `CHAL-${Date.now()}-${randomHex}`;
-  const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
-
-  await setDoc(doc(db, 'challenges', challengeId), {
+  const challengeRef = doc(collection(db, 'challenges'));
+  const challengeId = challengeRef.id;
+  const code = challengeId.toUpperCase();
+  const createdAt = Date.now();
+  const expiresAt = createdAt + 7 * 24 * 60 * 60 * 1000;
+  const challenge = {
     ownerUid,
-    questionIds,
-    category,
+    gameId,
+    itemIds,
     participantUids: [ownerUid],
     status: 'open',
-    code: randomHex,
-    createdAt: Date.now(),
+    code,
+    createdAt,
+    expiresAt,
+  };
+  const batch = writeBatch(db);
+  batch.set(challengeRef, challenge);
+  batch.set(doc(db, 'challengeCodes', code), {
+    challengeId,
+    gameId,
+    itemIds,
+    ownerUid,
     expiresAt,
   });
+  await batch.commit();
 
-  return { challengeId, code: randomHex, expiresAt };
+  return { challengeId, code, gameId, itemIds, expiresAt };
 }
 
 export async function joinFriendChallenge(uid: string, code: string) {
   const db = getFirebaseDb();
   if (!db) throw new Error('Firebase not configured');
+  if (getFirebaseAuth()?.currentUser?.uid !== uid) {
+    throw new Error('Sign in to your account before joining a friend challenge.');
+  }
 
   const cleanCode = code.trim().toUpperCase();
-  const challengesRef = collection(db, 'challenges');
-  const snap = await getDocs(challengesRef);
-  const foundDoc = snap.docs.find(d => d.data().code === cleanCode || d.id === cleanCode);
+  if (!/^[A-Z0-9]{20}$/.test(cleanCode)) throw new Error('Enter the 20-character challenge code.');
+  const codeSnapshot = await getDoc(doc(db, 'challengeCodes', cleanCode));
 
-  if (!foundDoc) {
+  if (!codeSnapshot.exists()) {
     throw new Error('Challenge code not found.');
   }
 
-  const data = foundDoc.data();
-  if (data.expiresAt < Date.now()) {
+  const data = codeSnapshot.data();
+  if (
+    typeof data.challengeId !== 'string'
+    || typeof data.gameId !== 'string'
+    || !CHALLENGE_GAME_IDS.includes(data.gameId as ChallengeGameId)
+    || !Array.isArray(data.itemIds)
+    || !data.itemIds.every((itemId: unknown) => typeof itemId === 'string')
+  ) {
+    throw new Error('This challenge contains invalid game data.');
+  }
+  if (typeof data.expiresAt !== 'number' || data.expiresAt < Date.now()) {
     throw new Error('This challenge has expired.');
   }
 
-  if (!data.participantUids.includes(uid)) {
-    await updateDoc(doc(db, 'challenges', foundDoc.id), {
+  const challengeRef = doc(db, 'challenges', data.challengeId);
+  if (data.ownerUid !== uid) {
+    await updateDoc(challengeRef, {
       participantUids: arrayUnion(uid),
     });
   }
 
-  return { challengeId: foundDoc.id, questionIds: data.questionIds as string[] };
+  return {
+    challengeId: data.challengeId,
+    gameId: data.gameId as ChallengeGameId,
+    itemIds: data.itemIds as string[],
+    ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : '',
+    expiresAt: data.expiresAt,
+  };
 }

@@ -1,12 +1,17 @@
 import { useState, useEffect } from 'react';
 import {
+  GoogleAuthProvider,
   onAuthStateChanged,
   User,
   signOut,
+  signInWithCredential,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInAnonymously,
+  signInWithPopup,
 } from 'firebase/auth';
+import { GoogleSignin } from '@react-native-google-signin/google-signin';
+import { Platform } from 'react-native';
 import { getFirebaseAuth, isFirebaseConfigured } from '@/lib/firebase';
 
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
@@ -16,6 +21,7 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
   'auth/email-already-in-use': 'An account already exists with this email address.',
   'auth/weak-password': 'Use a stronger password with at least 6 characters.',
   'auth/network-request-failed': 'Network connection failed. Please try again.',
+  'auth/popup-closed-by-user': 'Google sign-in was cancelled.',
 };
 
 function getAuthErrorMessage(error: unknown, fallback: string): string {
@@ -49,21 +55,58 @@ export function useAuth() {
   }, []);
 
   const loginWithGoogle = async () => {
-    // In React Native mobile, anonymous sign-in or custom token is common fallback if native Google Sign-In SDK is not linked
     const auth = getFirebaseAuth();
-    if (!auth) return;
+    if (!auth) throw new Error('Firebase is not configured for Google sign-in.');
+    try {
+      setError(null);
+      if (Platform.OS === 'web') {
+        await signInWithPopup(auth, new GoogleAuthProvider());
+        return;
+      }
+
+      const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
+      const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+      if (!webClientId) {
+        throw new Error('Add EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID before enabling Google sign-in on mobile.');
+      }
+      if (Platform.OS === 'ios' && !iosClientId) {
+        throw new Error('Add EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID before enabling Google sign-in on iOS.');
+      }
+
+      GoogleSignin.configure({ webClientId, iosClientId });
+      if (Platform.OS === 'android') {
+        await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+      }
+      const response = await GoogleSignin.signIn();
+      if (response.type === 'cancelled') return;
+      const idToken = response.data.idToken ?? (await GoogleSignin.getTokens()).idToken;
+      if (!idToken) throw new Error('Google did not return an ID token. Check the OAuth client configuration.');
+      await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+    } catch (err: unknown) {
+      const message = err instanceof Error && !('code' in err)
+        ? err.message
+        : getAuthErrorMessage(err, 'Google sign-in could not be completed.');
+      setError(message);
+      throw new Error(message);
+    }
+  };
+
+  const loginAnonymously = async () => {
+    const auth = getFirebaseAuth();
+    if (!auth) throw new Error('Firebase is not configured for guest accounts.');
     try {
       setError(null);
       await signInAnonymously(auth);
     } catch (err: unknown) {
-      console.warn('Google/Guest sign in error:', err);
-      setError(getAuthErrorMessage(err, 'Could not authenticate. Please check connection.'));
+      const message = getAuthErrorMessage(err, 'Could not start a guest account.');
+      setError(message);
+      throw new Error(message);
     }
   };
 
   const loginWithEmail = async (email: string, password: string) => {
     const auth = getFirebaseAuth();
-    if (!auth) return;
+    if (!auth) throw new Error('Firebase is not configured for email sign-in.');
 
     try {
       setError(null);
@@ -71,13 +114,13 @@ export function useAuth() {
     } catch (err: unknown) {
       console.warn('Error signing in with email:', err);
       setError(getAuthErrorMessage(err, 'Unable to sign in with email and password.'));
-      setLoading(false);
+      throw err;
     }
   };
 
   const signUpWithEmail = async (email: string, password: string) => {
     const auth = getFirebaseAuth();
-    if (!auth) return;
+    if (!auth) throw new Error('Firebase is not configured for email sign-up.');
 
     try {
       setError(null);
@@ -85,7 +128,7 @@ export function useAuth() {
     } catch (err: unknown) {
       console.warn('Error creating account with email:', err);
       setError(getAuthErrorMessage(err, 'Unable to create a new account with this email.'));
-      setLoading(false);
+      throw err;
     }
   };
 
@@ -100,5 +143,5 @@ export function useAuth() {
     }
   };
 
-  return { user, loading, error, loginWithGoogle, loginWithEmail, signUpWithEmail, logout };
+  return { user, loading, error, loginWithGoogle, loginAnonymously, loginWithEmail, signUpWithEmail, logout };
 }

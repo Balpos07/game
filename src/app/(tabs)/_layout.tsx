@@ -1,6 +1,6 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
-import { Play, Trophy, Users, User } from 'lucide-react-native';
+import { Home, LibraryBig, Trophy, Target, User } from 'lucide-react-native';
 import { COLORS } from '@/constants/theme';
 import { Platform } from 'react-native';
 
@@ -28,12 +28,24 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Play',
+          title: 'Home',
           tabBarIcon: ({ color, size, focused }) => (
-            <Play
+            <Home
               size={size}
               color={color}
               fill={focused ? COLORS.primary : 'none'}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="games"
+        options={{
+          title: 'Games',
+          tabBarIcon: ({ color, size, focused }) => (
+            <LibraryBig
+              size={size}
+              color={focused ? COLORS.blue : color}
             />
           ),
         }}
@@ -52,11 +64,11 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="community"
+        name="challenges"
         options={{
-          title: 'Community',
+          title: 'Challenges',
           tabBarIcon: ({ color, size, focused }) => (
-            <Users
+            <Target
               size={size}
               color={focused ? COLORS.blue : color}
             />

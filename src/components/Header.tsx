@@ -20,8 +20,8 @@ export default function Header({ streak = 0, level = 1, avatar = '🇳🇬' }: H
           <Text style={styles.logoEmoji}>💡</Text>
         </View>
         <View>
-          <Text style={styles.title}>DN&apos;V Trivia</Text>
-          <Text style={styles.subtitle}>Test your knowledge</Text>
+          <Text style={styles.title}>THE UNPACKING</Text>
+          <Text style={styles.subtitle}>Play Along · Think. Play. Unpack.</Text>
         </View>
       </View>
 

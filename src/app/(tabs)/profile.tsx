@@ -40,7 +40,7 @@ import {
 import { TRIVIA_LOCATIONS } from '@/lib/gameContent';
 
 export default function ProfileScreen() {
-  const { user, loading: authLoading, loginWithEmail, signUpWithEmail, loginWithGoogle, logout, error: authError } = useAuth();
+  const { user, loading: authLoading, loginWithEmail, signUpWithEmail, loginWithGoogle, loginAnonymously, logout, error: authError } = useAuth();
   const { progress, setProgress, ready, cloudConnected } = usePlayerProgress(user?.uid ?? null, authLoading);
   const { playClick, playCorrect } = useSoundEffects();
 
@@ -55,6 +55,7 @@ export default function ProfileScreen() {
   const currentLevel = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
   const currentLevelXp = progress.xp % XP_PER_LEVEL;
   const progressRatio = currentLevelXp / XP_PER_LEVEL;
+  const unlockedIds = new Set(progress.unlockedAchievementIds);
 
   // Handle avatar select
   const handleSelectAvatar = (newAvatar: string) => {
@@ -87,12 +88,29 @@ export default function ProfileScreen() {
     }
   };
 
-  const handleGuestAuth = async () => {
+  const handleGoogleAuth = async () => {
+    setLocalAuthError(null);
     setAuthSubmitting(true);
     try {
       await loginWithGoogle();
       setAuthModalVisible(false);
       playCorrect();
+    } catch (err: unknown) {
+      setLocalAuthError(err instanceof Error ? err.message : 'Google sign-in could not be completed.');
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleGuestAuth = async () => {
+    setLocalAuthError(null);
+    setAuthSubmitting(true);
+    try {
+      await loginAnonymously();
+      setAuthModalVisible(false);
+      playCorrect();
+    } catch (err: unknown) {
+      setLocalAuthError(err instanceof Error ? err.message : 'Could not start a guest account.');
     } finally {
       setAuthSubmitting(false);
     }
@@ -114,48 +132,72 @@ export default function ProfileScreen() {
 
   const achievements = [
     {
-      id: 'first-step',
-      title: 'First Step',
-      desc: 'Complete your first trivia round',
+      id: 'first-game',
+      title: 'First Round',
+      desc: 'Finish your first game',
       icon: '🎯',
-      unlocked: progress.gamesPlayed >= 1,
+      unlocked: unlockedIds.has('first-game') || progress.gamesPlayed >= 1,
     },
     {
-      id: 'sharp-mind',
-      title: 'Sharp Mind',
-      desc: 'Achieve 80% or better accuracy',
+      id: 'perfect-round',
+      title: 'Perfect Round',
+      desc: 'Answer every question in a scored round correctly',
       icon: '🧠',
-      unlocked: progress.bestAccuracy >= 80,
+      unlocked: unlockedIds.has('perfect-round'),
     },
     {
       id: 'streak-master',
       title: 'Streak Master',
-      desc: 'Reach a streak of 3+ correct answers',
+      desc: 'Get three correct answers in a row',
       icon: '🔥',
-      unlocked: progress.bestStreak >= 3,
+      unlocked: unlockedIds.has('streak-master') || progress.bestStreak >= 3,
     },
     {
-      id: 'level-up',
-      title: 'Novice Explorer',
-      desc: 'Reach Level 2 in trivia adventures',
+      id: 'bible-scholar',
+      title: 'Bible Scholar',
+      desc: 'Answer ten Bible questions correctly',
       icon: '⭐',
-      unlocked: currentLevel >= 2,
+      unlocked: unlockedIds.has('bible-scholar'),
     },
     {
-      id: 'veteran',
-      title: 'Master Explorer',
-      desc: 'Reach Level 3 with 500+ XP',
+      id: 'quick-thinker',
+      title: 'Quick Thinker',
+      desc: 'Complete a rapid-fire thinking game',
       icon: '👑',
-      unlocked: currentLevel >= 3,
+      unlocked: unlockedIds.has('quick-thinker'),
     },
     {
-      id: 'dedicated',
-      title: 'Dedicated Player',
-      desc: 'Play 5 or more games',
+      id: 'consistency-champion',
+      title: 'Consistency Champion',
+      desc: 'Play on three consecutive days',
       icon: '🏆',
-      unlocked: progress.gamesPlayed >= 5,
+      unlocked: unlockedIds.has('consistency-champion'),
+    },
+    {
+      id: 'seven-day-streak',
+      title: 'Seven-Day Streak',
+      desc: 'Play on seven consecutive days',
+      icon: '📅',
+      unlocked: unlockedIds.has('seven-day-streak'),
+    },
+    {
+      id: 'explorer',
+      title: 'Game Explorer',
+      desc: 'Try four different games',
+      icon: '🧭',
+      unlocked: unlockedIds.has('explorer'),
+    },
+    {
+      id: 'challenge-master',
+      title: 'Challenge Master',
+      desc: 'Complete a friend challenge',
+      icon: '⚔️',
+      unlocked: unlockedIds.has('challenge-master'),
     },
   ];
+
+  const categoryStats = Object.entries(progress.categoryStats)
+    .sort((left, right) => right[1].gamesPlayed - left[1].gamesPlayed);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -173,7 +215,7 @@ export default function ProfileScreen() {
             <View style={styles.userInfo}>
               <View style={styles.nameRow}>
                 <Text style={styles.userName} numberOfLines={1}>
-                  {user?.displayName || user?.email?.split('@')[0] || (user ? 'Player' : 'Guest Explorer')}
+                  {user?.displayName || user?.email?.split('@')[0] || (user ? 'Player' : 'Guest Player')}
                 </Text>
               </View>
               <Text style={styles.userRole}>
@@ -182,7 +224,7 @@ export default function ProfileScreen() {
 
               <View style={styles.levelTag}>
                 <Award size={14} color="#76520D" />
-                <Text style={styles.levelTagText}>Level {currentLevel} Explorer</Text>
+                <Text style={styles.levelTagText}>Level {currentLevel} Player</Text>
               </View>
             </View>
 
@@ -310,6 +352,58 @@ export default function ProfileScreen() {
           </View>
         </View>
 
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Game History & Personal Bests</Text>
+          {progress.gameHistory.length > 0 ? (
+            <View style={styles.historyList}>
+              {progress.gameHistory.slice(0, 5).map((entry, index) => {
+                const isPersonalBest = progress.personalBests[entry.gameId] === entry.score;
+                return (
+                  <View key={`${entry.gameId}-${entry.completedAt}-${index}`} style={styles.historyRow}>
+                    <View style={styles.historyCopy}>
+                      <Text style={styles.historyTitle}>{entry.title}</Text>
+                      <Text style={styles.historyMeta}>
+                        {new Date(entry.completedAt).toLocaleDateString()} · {entry.xpEarned} XP
+                      </Text>
+                    </View>
+                    <View style={styles.historyScoreWrap}>
+                      <Text style={styles.historyScore}>{entry.score.toLocaleString()}</Text>
+                      {isPersonalBest && <Text style={styles.personalBestLabel}>PERSONAL BEST</Text>}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ) : (
+            <View style={styles.historyEmpty}>
+              <Text style={styles.historyEmptyText}>Finish a round to start building your game history.</Text>
+            </View>
+          )}
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Category Stats</Text>
+          {categoryStats.length > 0 ? (
+            <View style={styles.historyList}>
+              {categoryStats.slice(0, 6).map(([category, stats]) => (
+                <View key={category} style={styles.categoryRow}>
+                  <Text style={styles.categoryName}>{category.replaceAll('-', ' ')}</Text>
+                  <Text style={styles.categoryMetric}>
+                    {stats.totalQuestions > 0
+                      ? `${Math.round((stats.correctAnswers / stats.totalQuestions) * 100)}% · `
+                      : ''}
+                    {stats.gamesPlayed} game{stats.gamesPlayed === 1 ? '' : 's'}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={styles.historyEmpty}>
+              <Text style={styles.historyEmptyText}>Category totals will appear after your first game.</Text>
+            </View>
+          )}
+        </View>
+
         {/* Unlocked Locations */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Trivia World Exploration</Text>
@@ -430,7 +524,7 @@ export default function ProfileScreen() {
 
             <Text style={styles.modalSub}>
               {isSignUp
-                ? 'Sign up to track your trivia levels and join community tournaments.'
+                ? 'Sign up to track your trivia levels and save your challenge progress.'
                 : 'Sign in with your email to restore your cloud progress.'}
             </Text>
 
@@ -483,11 +577,19 @@ export default function ProfileScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              style={styles.googleBtn}
+              onPress={handleGoogleAuth}
+              disabled={authSubmitting}
+            >
+              <Text style={styles.googleBtnText}>Continue with Google</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
               style={styles.guestBtn}
               onPress={handleGuestAuth}
               disabled={authSubmitting}
             >
-              <Text style={styles.guestBtnText}>Continue with Guest Account</Text>
+              <Text style={styles.guestBtnText}>Continue as Guest</Text>
             </TouchableOpacity>
 
             <View style={styles.switchAuthRow}>
@@ -720,6 +822,44 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 2,
   },
+  historyList: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: 'hidden',
+  },
+  historyRow: {
+    minHeight: 58,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderLight,
+  },
+  historyCopy: { flex: 1, gap: 4 },
+  historyTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '800' },
+  historyMeta: { color: COLORS.gray, fontSize: 10 },
+  historyScoreWrap: { alignItems: 'flex-end', gap: 3 },
+  historyScore: { color: COLORS.dark, fontSize: 14, fontWeight: '900' },
+  personalBestLabel: { color: COLORS.greenDark, fontSize: 7, fontWeight: '900', letterSpacing: 0.4 },
+  historyEmpty: { backgroundColor: COLORS.surface, borderRadius: 16, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.md },
+  historyEmptyText: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
+  categoryRow: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderLight,
+  },
+  categoryName: { flex: 1, color: COLORS.dark, fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
+  categoryMetric: { color: COLORS.gray, fontSize: 10, fontWeight: '700' },
   locationsList: {
     backgroundColor: COLORS.surface,
     borderRadius: 18,
@@ -953,6 +1093,21 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     alignItems: 'center',
     marginTop: 6,
+  },
+  googleBtn: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    marginTop: SPACING.sm,
+  },
+  googleBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.dark,
   },
   guestBtnText: {
     fontSize: 13,

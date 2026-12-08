@@ -1,675 +1,351 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
+  ActivityIndicator,
   SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Play, Sparkles, Trophy, Flame, ChevronRight, Lock, CheckCircle2 } from 'lucide-react-native';
-import Header from '@/components/Header';
+import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import {
+  ArrowUpRight,
+  BookOpen,
+  ChevronRight,
+  Clock3,
+  Flame,
+  Gamepad2,
+  Play,
+  Sparkles,
+  Trophy,
+} from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
-import { useQuizStore } from '@/store/useQuizStore';
-import { useQuestionBank } from '@/hooks/useQuestionBank';
+import { FadeInView } from '@/components/FadeInView';
+import { GAME_CATALOG, type GameDefinition } from '@/data/games';
 import { useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
+import { useQuestionBank } from '@/hooks/useQuestionBank';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
-import {
-  QUESTION_CATEGORIES,
-  type QuestionCategory,
-  type DifficultyLevel,
-  type Question,
-} from '@/types/quiz';
-import {
-  DAILY_MISSIONS,
-  getWeeklyEvent,
-  TRIVIA_LOCATIONS,
-  type TriviaLocation,
-} from '@/lib/gameContent';
 import { XP_PER_LEVEL } from '@/lib/playerProgress';
+import { getFirebaseDb } from '@/lib/firebase';
+import { useQuizStore } from '@/store/useQuizStore';
 
-const CATEGORY_EMOJIS: Record<string, string> = {
-  nigerian_culture: '🇳🇬',
-  history: '📜',
-  technology: '💻',
-  geography: '🌍',
-  world_capitals: '🏛️',
-  landmarks: '🗿',
-  all: '✨',
-};
+type LeaderboardPreview = { id: string; name: string; score: number };
+
+function getDailyGame(): GameDefinition {
+  const choices = GAME_CATALOG.filter(game => game.available && game.id !== 'trivia-sprint');
+  const dayIndex = Math.floor(Date.now() / 86_400_000) % choices.length;
+  return choices[dayIndex];
+}
+
+function formatRelativeDate(timestamp: number) {
+  const days = Math.floor((Date.now() - timestamp) / 86_400_000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return `${days} days ago`;
+}
 
 export default function PlayScreen() {
   const router = useRouter();
-  const { startQuiz } = useQuizStore();
-  const { questions: questionBank, ready: bankReady } = useQuestionBank();
   const { user, loading: authLoading } = useAuth();
   const { progress } = usePlayerProgress(user?.uid ?? null, authLoading);
+  const { questions, ready: questionBankReady, error: questionBankError } = useQuestionBank();
+  const { startQuiz } = useQuizStore();
   const { playClick } = useSoundEffects();
+  const [leaders, setLeaders] = useState<LeaderboardPreview[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(true);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
 
-  const [selectedCategory, setSelectedCategory] = useState<QuestionCategory | 'all'>('all');
-  const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyLevel | 'all'>('all');
+  const dailyGame = useMemo(getDailyGame, []);
+  const level = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
+  const levelXp = progress.xp % XP_PER_LEVEL;
+  const recentGame = progress.gameHistory[0];
+  const categoryHighlight = Object.entries(progress.categoryStats)
+    .sort((left, right) => right[1].gamesPlayed - left[1].gamesPlayed)[0];
 
-  const currentLevel = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
-  const currentLevelXp = progress.xp % XP_PER_LEVEL;
-  const weeklyEvent = getWeeklyEvent();
+  useEffect(() => {
+    const db = getFirebaseDb();
+    if (!db) {
+      setLeaderboardLoading(false);
+      setLeaderboardError('Connect to Firebase to see the live leaderboard.');
+      return undefined;
+    }
 
-  const handleStartQuiz = (categoryFilter?: QuestionCategory | 'all', diffFilter?: DifficultyLevel | 'all') => {
+    return onSnapshot(
+      query(collection(db, 'leaderboard'), orderBy('score', 'desc'), limit(10)),
+      snapshot => {
+        const bestByPlayer = new Map<string, LeaderboardPreview>();
+        snapshot.docs.forEach(document => {
+          const data = document.data();
+          const playerId = typeof data.uid === 'string' ? data.uid : document.id;
+          const entry = {
+            id: playerId,
+            name: typeof data.name === 'string' ? data.name : 'Player',
+            score: typeof data.score === 'number' ? data.score : 0,
+          };
+          if (!bestByPlayer.has(playerId)) bestByPlayer.set(playerId, entry);
+        });
+        setLeaders([...bestByPlayer.values()].slice(0, 3));
+        setLeaderboardError(null);
+        setLeaderboardLoading(false);
+      },
+      error => {
+        console.warn('Home leaderboard preview error:', error);
+        setLeaderboardError('Leaderboard preview is unavailable right now.');
+        setLeaderboardLoading(false);
+      },
+    );
+  }, []);
+
+  const playGame = (gameId: string) => {
     playClick();
-    const cat = categoryFilter ?? selectedCategory;
-    const diff = diffFilter ?? selectedDifficulty;
-
-    let filtered = [...questionBank];
-    if (cat !== 'all') {
-      filtered = filtered.filter(q => q.category === cat);
+    if (gameId === 'trivia-sprint') {
+      if (!questionBankReady || questions.length === 0) return;
+      const selected = [...questions]
+        .sort(() => Math.random() - 0.5)
+        .slice(0, Math.min(10, questions.length));
+      startQuiz(selected);
+      router.push('/quiz');
+      return;
     }
-    if (diff !== 'all') {
-      filtered = filtered.filter(q => q.difficulty === diff);
-    }
-
-    if (filtered.length === 0) {
-      filtered = [...questionBank];
-    }
-
-    // Shuffle and pick 10 questions
-    const shuffled = filtered.sort(() => 0.5 - Math.random()).slice(0, 10);
-    startQuiz(shuffled);
-    router.push('/quiz');
+    router.push({ pathname: '/games/[mode]', params: { mode: gameId } });
   };
 
-  const handleLocationPress = (loc: TriviaLocation) => {
-    if (currentLevel < loc.requiredLevel) return;
-    handleStartQuiz(loc.category, 'all');
-  };
+  const suggestedGames = GAME_CATALOG
+    .filter(game => game.available && game.id !== dailyGame.id && game.id !== 'trivia-sprint')
+    .slice(0, 3);
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <Header
-        streak={progress.currentDailyStreak}
-        level={currentLevel}
-        avatar={progress.avatar}
-      />
-
-      <ScrollView
-        style={styles.container}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Hero Card */}
-        <View style={styles.heroCard}>
-          <View style={styles.heroBadgeRow}>
-            <View style={styles.heroPill}>
-              <Sparkles size={14} color="#D4A300" />
-              <Text style={styles.heroPillText}>DAILY TRIVIA</Text>
-            </View>
-            <Text style={styles.questionCountText}>
-              {bankReady ? `${questionBank.length}+ Questions` : 'Loading...'}
-            </Text>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.topRow}>
+          <View>
+            <Text style={styles.wordmark}>THE UNPACKING</Text>
+            <Text style={styles.greeting}>Ready to play{user?.displayName ? `, ${user.displayName}` : ''}?</Text>
           </View>
-
-          <Text style={styles.heroTitle}>Level Up Your Tech &amp; Naija Knowledge</Text>
-          <Text style={styles.heroSubtitle}>
-            10 questions • 15s per question • Speed &amp; streak multipliers
-          </Text>
-
-          <TouchableOpacity
-            style={styles.playButton}
-            onPress={() => handleStartQuiz()}
-            activeOpacity={0.85}
-          >
-            <View style={styles.playIconContainer}>
-              <Play size={18} color="#FFFFFF" fill="#FFFFFF" />
+          {questionBankError && (
+            <View accessibilityRole="alert" style={styles.questionWarning}>
+              <Text style={styles.questionWarningText}>{questionBankError}</Text>
             </View>
-            <Text style={styles.playButtonText}>Start Quick Round</Text>
+          )}
+          <View style={styles.streakBadge}>
+            <Flame size={17} color={COLORS.orange} fill={COLORS.orangeLight} />
+            <Text style={styles.streakText}>{progress.currentDailyStreak} day{progress.currentDailyStreak === 1 ? '' : 's'}</Text>
+          </View>
+        </View>
+
+        <FadeInView>
+          <View style={styles.heroCard}>
+            <View style={styles.heroTopline}>
+              <View style={styles.heroTag}>
+                <Sparkles size={13} color={COLORS.primaryDark} />
+                <Text style={styles.heroTagText}>PLAY ALONG</Text>
+              </View>
+              <Text style={styles.levelText}>LEVEL {level}</Text>
+            </View>
+            <Text style={styles.heroTitle}>Think. Play. Unpack.</Text>
+            <Text style={styles.heroSubtitle}>Quick games for curious minds, meaningful conversations and a little friendly competition.</Text>
+            <View style={styles.levelTrack}>
+              <View style={[styles.levelFill, { width: `${Math.min(100, (levelXp / XP_PER_LEVEL) * 100)}%` }]} />
+            </View>
+            <Text style={styles.levelProgress}>{levelXp} / {XP_PER_LEVEL} XP to level {level + 1}</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.primaryButton}
+              onPress={() => playGame(dailyGame.id)}
+            >
+              <Play size={16} color={COLORS.dark} fill={COLORS.dark} />
+              <Text style={styles.primaryButtonText}>Play today’s pick</Text>
+            </TouchableOpacity>
+          </View>
+        </FadeInView>
+
+        <View style={styles.sectionHeading}>
+          <View>
+            <Text style={styles.sectionTitle}>Daily challenge</Text>
+            <Text style={styles.sectionSubtitle}>A fresh way to play, every day.</Text>
+          </View>
+          <Text style={styles.dailyLabel}>TODAY</Text>
+        </View>
+        <FadeInView delay={60}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={styles.dailyCard}
+            onPress={() => playGame(dailyGame.id)}
+          >
+            <View style={styles.dailyIcon}><Text style={styles.dailyEmoji}>{dailyGame.emoji}</Text></View>
+            <View style={styles.dailyCopy}>
+              <Text style={styles.dailyTitle}>{dailyGame.title}</Text>
+              <Text style={styles.dailyDescription} numberOfLines={2}>{dailyGame.description}</Text>
+            </View>
+            <ChevronRight size={19} color={COLORS.grayLight} />
+          </TouchableOpacity>
+        </FadeInView>
+
+        <View style={styles.sectionHeading}>
+          <View>
+            <Text style={styles.sectionTitle}>Pick your game</Text>
+            <Text style={styles.sectionSubtitle}>Different modes, same good energy.</Text>
+          </View>
+          <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(tabs)/games')}>
+            <Text style={styles.seeAll}>See all</Text>
           </TouchableOpacity>
         </View>
-
-        {/* Level XP Progress Bar */}
-        <View style={styles.progressCard}>
-          <View style={styles.progressHeader}>
-            <View style={styles.levelInfo}>
-              <Text style={styles.levelTitle}>Level {currentLevel}</Text>
-              <Text style={styles.xpText}>{currentLevelXp} / {XP_PER_LEVEL} XP</Text>
-            </View>
-            <View style={styles.gamesPlayedTag}>
-              <Trophy size={14} color={COLORS.blue} />
-              <Text style={styles.gamesPlayedText}>{progress.gamesPlayed} Played</Text>
-            </View>
-          </View>
-          <View style={styles.progressBarBg}>
-            <View
-              style={[
-                styles.progressBarFill,
-                { width: `${Math.min(100, (currentLevelXp / XP_PER_LEVEL) * 100)}%` },
-              ]}
-            />
-          </View>
+        <View style={styles.gameList}>
+          {suggestedGames.map(game => (
+            <TouchableOpacity
+              accessibilityRole="button"
+              key={game.id}
+              style={styles.gameRow}
+              onPress={() => playGame(game.id)}
+            >
+              <View style={styles.gameEmojiWrap}><Text style={styles.gameEmoji}>{game.emoji}</Text></View>
+              <View style={styles.gameCopy}>
+                <Text style={styles.gameTitle}>{game.title}</Text>
+                <Text style={styles.gameMeta}>{game.duration} · {game.format.replaceAll('-', ' ')}</Text>
+              </View>
+              <ArrowUpRight size={17} color={COLORS.blueDark} />
+            </TouchableOpacity>
+          ))}
         </View>
 
-        {/* Weekly Event Spotlight */}
-        <TouchableOpacity
-          style={styles.eventCard}
-          onPress={() => handleStartQuiz(weeklyEvent.event.category, 'all')}
-          activeOpacity={0.85}
-        >
-          <View style={styles.eventIconBox}>
-            <Text style={styles.eventEmoji}>{weeklyEvent.event.emoji}</Text>
+        <View style={styles.sectionHeading}>
+          <View>
+            <Text style={styles.sectionTitle}>Recent activity</Text>
+            <Text style={styles.sectionSubtitle}>Your latest rounds and personal bests.</Text>
           </View>
-          <View style={styles.eventDetails}>
-            <View style={styles.eventBadgeRow}>
-              <Text style={styles.eventBadge}>WEEKLY SPOTLIGHT</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(tabs)/profile')}>
+            <Text style={styles.seeAll}>Profile</Text>
+          </TouchableOpacity>
+        </View>
+        {recentGame ? (
+          <View style={styles.recentCard}>
+            <View style={styles.recentIcon}><Clock3 size={17} color={COLORS.blueDark} /></View>
+            <View style={styles.recentCopy}>
+              <Text style={styles.recentTitle}>{recentGame.title}</Text>
+              <Text style={styles.recentMeta}>{formatRelativeDate(recentGame.completedAt)} · {recentGame.xpEarned} XP earned</Text>
             </View>
-            <Text style={styles.eventTitle}>{weeklyEvent.event.title}</Text>
-            <Text style={styles.eventDesc} numberOfLines={2}>
-              {weeklyEvent.event.description}
+            <View style={styles.recentScoreWrap}>
+              <Text style={styles.recentScore}>{recentGame.score}</Text>
+              <Text style={styles.recentBest}>BEST {progress.personalBests[recentGame.gameId] ?? recentGame.score}</Text>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.emptyCard}>
+            <Gamepad2 size={20} color={COLORS.grayLight} />
+            <Text style={styles.emptyText}>Your first round will show up here.</Text>
+          </View>
+        )}
+        {categoryHighlight && (
+          <View style={styles.categoryLine}>
+            <BookOpen size={15} color={COLORS.purple} />
+            <Text style={styles.categoryText}>
+              Your most-played category is <Text style={styles.categoryBold}>{categoryHighlight[0]}</Text> ({categoryHighlight[1].gamesPlayed} rounds).
             </Text>
           </View>
-          <ChevronRight size={20} color={COLORS.grayLight} />
-        </TouchableOpacity>
+        )}
 
-        {/* Daily Missions */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Daily Missions</Text>
-          <View style={styles.missionsList}>
-            {DAILY_MISSIONS.map(m => {
-              const isDone = progress.completedDailyMissionIds.includes(m.id);
-              return (
-                <View key={m.id} style={[styles.missionItem, isDone && styles.missionItemDone]}>
-                  {isDone ? (
-                    <CheckCircle2 size={20} color={COLORS.green} />
-                  ) : (
-                    <View style={styles.missionCircle} />
-                  )}
-                  <View style={styles.missionTextGroup}>
-                    <Text style={[styles.missionTitle, isDone && styles.missionTitleDone]}>
-                      {m.title}
-                    </Text>
-                    <Text style={styles.missionDesc}>{m.description}</Text>
-                  </View>
-                  <View style={styles.xpRewardBadge}>
-                    <Text style={styles.xpRewardText}>+{m.rewardXp} XP</Text>
-                  </View>
-                </View>
-              );
-            })}
+        <View style={styles.sectionHeading}>
+          <View>
+            <Text style={styles.sectionTitle}>Leaderboard</Text>
+            <Text style={styles.sectionSubtitle}>Today’s top players.</Text>
           </View>
+          <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(tabs)/compete')}>
+            <Text style={styles.seeAll}>View all</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={styles.leaderboardCard}>
+          {leaderboardLoading ? (
+            <ActivityIndicator color={COLORS.primaryDark} />
+          ) : leaders.length > 0 ? leaders.map((leader, index) => (
+            <View key={leader.id} style={styles.leaderRow}>
+              <View style={[styles.rankBadge, index === 0 && styles.rankFirst]}>
+                <Text style={[styles.rankText, index === 0 && styles.rankFirstText]}>{index + 1}</Text>
+              </View>
+              <Text style={styles.leaderName} numberOfLines={1}>{leader.name}</Text>
+              <View style={styles.leaderScoreWrap}>
+                <Trophy size={13} color={COLORS.primaryDark} />
+                <Text style={styles.leaderScore}>{leader.score.toLocaleString()}</Text>
+              </View>
+            </View>
+          )) : (
+            <Text style={styles.leaderboardEmpty}>
+              {leaderboardError ?? 'Play a round to get the leaderboard started.'}
+            </Text>
+          )}
         </View>
 
-        {/* Category Filter */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Filter Category</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipRow}
-          >
-            <TouchableOpacity
-              style={[
-                styles.chip,
-                selectedCategory === 'all' && styles.chipActive,
-              ]}
-              onPress={() => {
-                playClick();
-                setSelectedCategory('all');
-              }}
-            >
-              <Text style={styles.chipEmoji}>✨</Text>
-              <Text
-                style={[
-                  styles.chipText,
-                  selectedCategory === 'all' && styles.chipTextActive,
-                ]}
-              >
-                All Topics
-              </Text>
-            </TouchableOpacity>
-
-            {QUESTION_CATEGORIES.map(cat => {
-              const isActive = selectedCategory === cat.value;
-              return (
-                <TouchableOpacity
-                  key={cat.value}
-                  style={[styles.chip, isActive && styles.chipActive]}
-                  onPress={() => {
-                    playClick();
-                    setSelectedCategory(cat.value);
-                  }}
-                >
-                  <Text style={styles.chipEmoji}>
-                    {CATEGORY_EMOJIS[cat.value] || '📌'}
-                  </Text>
-                  <Text style={[styles.chipText, isActive && styles.chipTextActive]}>
-                    {cat.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {/* Difficulty Filter */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Difficulty Level</Text>
-          <View style={styles.difficultyRow}>
-            {(['all', 'easy', 'medium', 'hard'] as const).map(diff => {
-              const isActive = selectedDifficulty === diff;
-              return (
-                <TouchableOpacity
-                  key={diff}
-                  style={[styles.diffButton, isActive && styles.diffButtonActive]}
-                  onPress={() => {
-                    playClick();
-                    setSelectedDifficulty(diff);
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.diffButtonText,
-                      isActive && styles.diffButtonTextActive,
-                    ]}
-                  >
-                    {diff === 'all' ? 'Any' : diff.toUpperCase()}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Trivia Locations */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Trivia Locations</Text>
-          <View style={styles.locationsGrid}>
-            {TRIVIA_LOCATIONS.map(loc => {
-              const isLocked = currentLevel < loc.requiredLevel;
-              return (
-                <TouchableOpacity
-                  key={loc.id}
-                  style={[styles.locationCard, isLocked && styles.locationLocked]}
-                  onPress={() => handleLocationPress(loc)}
-                  activeOpacity={0.8}
-                >
-                  <View style={styles.locationHeader}>
-                    <Text style={styles.locationEmoji}>{loc.emoji}</Text>
-                    {isLocked ? (
-                      <View style={styles.lockBadge}>
-                        <Lock size={12} color="#FFFFFF" />
-                        <Text style={styles.lockText}>Lv. {loc.requiredLevel}</Text>
-                      </View>
-                    ) : (
-                      <View style={styles.openBadge}>
-                        <Text style={styles.openText}>OPEN</Text>
-                      </View>
-                    )}
-                  </View>
-                  <Text style={styles.locationName}>{loc.name}</Text>
-                  <Text style={styles.locationDesc} numberOfLines={2}>
-                    {loc.description}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        <View style={{ height: 40 }} />
+        <View style={styles.footer}><Text style={styles.footerText}>THINK · PLAY · UNPACK</Text></View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: COLORS.surface,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  scrollContent: {
-    padding: SPACING.lg,
-    gap: SPACING.lg,
-  },
-  heroCard: {
-    backgroundColor: COLORS.primary,
-    borderRadius: 24,
-    padding: SPACING.xl,
-    ...SHADOWS.md,
-  },
-  heroBadgeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: SPACING.md,
-  },
-  heroPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 20,
-  },
-  heroPillText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: COLORS.dark,
-    letterSpacing: 0.5,
-  },
-  questionCountText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: 'rgba(30,30,30,0.6)',
-  },
-  heroTitle: {
-    fontSize: 24,
-    fontWeight: '900',
-    color: COLORS.dark,
-    lineHeight: 30,
-    marginBottom: SPACING.xs,
-  },
-  heroSubtitle: {
-    fontSize: 13,
-    color: 'rgba(30,30,30,0.7)',
-    fontWeight: '500',
-    marginBottom: SPACING.lg,
-  },
-  playButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.sm,
-    backgroundColor: COLORS.dark,
-    borderRadius: 16,
-    paddingVertical: 14,
-    ...SHADOWS.md,
-  },
-  playIconContainer: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: COLORS.blue,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playButtonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  progressCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    padding: SPACING.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    ...SHADOWS.sm,
-  },
-  progressHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: SPACING.sm,
-  },
-  levelInfo: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: SPACING.sm,
-  },
-  levelTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: COLORS.dark,
-  },
-  xpText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.gray,
-  },
-  gamesPlayedTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: COLORS.blueLight,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
-  },
-  gamesPlayedText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.blue,
-  },
-  progressBarBg: {
-    height: 8,
-    backgroundColor: '#E2E8F0',
-    borderRadius: 4,
-    overflow: 'hidden',
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: COLORS.primary,
-    borderRadius: 4,
-  },
-  eventCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    padding: SPACING.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    ...SHADOWS.sm,
-  },
-  eventIconBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: COLORS.blueLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: SPACING.md,
-  },
-  eventEmoji: {
-    fontSize: 24,
-  },
-  eventDetails: {
-    flex: 1,
-  },
-  eventBadgeRow: {
-    marginBottom: 2,
-  },
-  eventBadge: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: COLORS.blue,
-    letterSpacing: 0.5,
-  },
-  eventTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORS.dark,
-  },
-  eventDesc: {
-    fontSize: 12,
-    color: COLORS.gray,
-    marginTop: 2,
-  },
-  section: {
-    gap: SPACING.sm,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: COLORS.dark,
-  },
-  missionsList: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    padding: SPACING.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    gap: SPACING.md,
-  },
-  missionItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.md,
-  },
-  missionItemDone: {
-    opacity: 0.7,
-  },
-  missionCircle: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 2,
-    borderColor: '#CBD5E1',
-  },
-  missionTextGroup: {
-    flex: 1,
-  },
-  missionTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.dark,
-  },
-  missionTitleDone: {
-    textDecorationLine: 'line-through',
-  },
-  missionDesc: {
-    fontSize: 12,
-    color: COLORS.gray,
-  },
-  xpRewardBadge: {
-    backgroundColor: COLORS.greenLight,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-  },
-  xpRewardText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.green,
-  },
-  chipRow: {
-    gap: SPACING.sm,
-    paddingVertical: 4,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 20,
-  },
-  chipActive: {
-    backgroundColor: COLORS.dark,
-    borderColor: COLORS.dark,
-  },
-  chipEmoji: {
-    fontSize: 14,
-  },
-  chipText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.dark,
-  },
-  chipTextActive: {
-    color: '#FFFFFF',
-  },
-  difficultyRow: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-  },
-  diffButton: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    paddingVertical: 10,
-    borderRadius: 14,
-  },
-  diffButtonActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primaryDark,
-  },
-  diffButtonText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: COLORS.dark,
-  },
-  diffButtonTextActive: {
-    color: COLORS.dark,
-  },
-  locationsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACING.md,
-  },
-  locationCard: {
-    width: '47.5%',
-    backgroundColor: COLORS.surface,
-    borderRadius: 18,
-    padding: SPACING.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    ...SHADOWS.sm,
-  },
-  locationLocked: {
-    opacity: 0.6,
-  },
-  locationHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: SPACING.sm,
-  },
-  locationEmoji: {
-    fontSize: 28,
-  },
-  lockBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: COLORS.dark,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  lockText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '700',
-  },
-  openBadge: {
-    backgroundColor: COLORS.greenLight,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  openText: {
-    color: COLORS.green,
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  locationName: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: COLORS.dark,
-  },
-  locationDesc: {
-    fontSize: 11,
-    color: COLORS.gray,
-    marginTop: 2,
-  },
+  safeArea: { flex: 1, backgroundColor: COLORS.background },
+  content: { padding: SPACING.lg, paddingBottom: 36, gap: SPACING.md },
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: SPACING.xs },
+  wordmark: { color: COLORS.blueDark, fontSize: 9, fontWeight: '900', letterSpacing: 1.5 },
+  greeting: { marginTop: 4, color: COLORS.dark, fontSize: 20, fontWeight: '900' },
+  streakBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: COLORS.orangeLight, borderRadius: 13, paddingHorizontal: 10, paddingVertical: 8 },
+  streakText: { color: COLORS.dark, fontSize: 11, fontWeight: '900' },
+  questionWarning: { backgroundColor: COLORS.orangeLight, borderRadius: 12, padding: SPACING.md },
+  questionWarningText: { color: COLORS.dark, fontSize: 10, lineHeight: 15 },
+  heroCard: { backgroundColor: COLORS.primary, borderRadius: 24, padding: SPACING.xl, ...SHADOWS.md },
+  heroTopline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroTag: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: COLORS.white, borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5 },
+  heroTagText: { color: COLORS.dark, fontSize: 9, fontWeight: '900', letterSpacing: 0.6 },
+  levelText: { color: COLORS.dark, fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
+  heroTitle: { marginTop: SPACING.lg, color: COLORS.dark, fontSize: 26, lineHeight: 32, fontWeight: '900' },
+  heroSubtitle: { marginTop: SPACING.xs, color: '#4E431E', fontSize: 12, lineHeight: 18 },
+  levelTrack: { height: 6, marginTop: SPACING.lg, backgroundColor: 'rgba(255,255,255,0.65)', borderRadius: 6, overflow: 'hidden' },
+  levelFill: { height: '100%', backgroundColor: COLORS.dark, borderRadius: 6 },
+  levelProgress: { marginTop: 5, color: '#4E431E', fontSize: 9, fontWeight: '700' },
+  primaryButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: SPACING.lg, backgroundColor: COLORS.white, borderRadius: 14 },
+  primaryButtonText: { color: COLORS.dark, fontSize: 13, fontWeight: '900' },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: SPACING.md },
+  sectionTitle: { color: COLORS.dark, fontSize: 16, fontWeight: '900' },
+  sectionSubtitle: { marginTop: 2, color: COLORS.gray, fontSize: 10 },
+  dailyLabel: { color: COLORS.greenDark, backgroundColor: COLORS.greenLight, overflow: 'hidden', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
+  dailyCard: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, padding: SPACING.md, ...SHADOWS.sm },
+  dailyIcon: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 15 },
+  dailyEmoji: { fontSize: 25 },
+  dailyCopy: { flex: 1, gap: 4 },
+  dailyTitle: { color: COLORS.dark, fontSize: 13, fontWeight: '900' },
+  dailyDescription: { color: COLORS.gray, fontSize: 10, lineHeight: 15 },
+  seeAll: { color: COLORS.blueDark, fontSize: 11, fontWeight: '900' },
+  gameList: { gap: SPACING.sm },
+  gameRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, padding: SPACING.md },
+  gameEmojiWrap: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.blueLight, borderRadius: 13 },
+  gameEmoji: { fontSize: 22 },
+  gameCopy: { flex: 1, gap: 3 },
+  gameTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
+  gameMeta: { color: COLORS.gray, fontSize: 9, textTransform: 'capitalize' },
+  recentCard: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 17, padding: SPACING.md },
+  recentIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.blueLight, borderRadius: 12 },
+  recentCopy: { flex: 1, gap: 3 },
+  recentTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
+  recentMeta: { color: COLORS.gray, fontSize: 9 },
+  recentScoreWrap: { alignItems: 'flex-end', gap: 2 },
+  recentScore: { color: COLORS.dark, fontSize: 16, fontWeight: '900' },
+  recentBest: { color: COLORS.primaryDark, fontSize: 8, fontWeight: '900' },
+  emptyCard: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, paddingHorizontal: SPACING.md },
+  emptyText: { color: COLORS.gray, fontSize: 11 },
+  categoryLine: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 2 },
+  categoryText: { color: COLORS.gray, fontSize: 10 },
+  categoryBold: { color: COLORS.dark, fontWeight: '900' },
+  leaderboardCard: { minHeight: 78, justifyContent: 'center', gap: SPACING.sm, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 17, padding: SPACING.md },
+  leaderRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
+  rankBadge: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.borderLight, borderRadius: 8 },
+  rankFirst: { backgroundColor: COLORS.primaryLight },
+  rankText: { color: COLORS.gray, fontSize: 10, fontWeight: '900' },
+  rankFirstText: { color: COLORS.primaryDark },
+  leaderName: { flex: 1, color: COLORS.dark, fontSize: 11, fontWeight: '800' },
+  leaderScoreWrap: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  leaderScore: { color: COLORS.dark, fontSize: 11, fontWeight: '900' },
+  leaderboardEmpty: { color: COLORS.gray, fontSize: 10, lineHeight: 15, textAlign: 'center' },
+  footer: { alignItems: 'center', paddingTop: SPACING.md },
+  footerText: { color: COLORS.grayLight, fontSize: 8, fontWeight: '900', letterSpacing: 1.5 },
 });
