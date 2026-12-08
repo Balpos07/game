@@ -321,7 +321,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
     borderRadius: 14,
   },
-  replayText: { color: COLORS.dark, fontSize: 14, fontWeight: '900' },
+  replayText: { color: COLORS.white, fontSize: 14, fontWeight: '900' },
   homeButton: { minHeight: 42, justifyContent: 'center', paddingHorizontal: SPACING.lg },
   homeText: { color: COLORS.gray, fontSize: 13, fontWeight: '800' },
 });

@@ -240,7 +240,7 @@ export default function CompeteScreen() {
               setActiveTab('leaderboard');
             }}
           >
-            <Trophy size={16} color={activeTab === 'leaderboard' ? COLORS.dark : COLORS.gray} />
+            <Trophy size={16} color={activeTab === 'leaderboard' ? COLORS.primaryDark : COLORS.gray} />
             <Text style={[styles.tabButtonText, activeTab === 'leaderboard' && styles.tabButtonTextActive]}>
               Leaderboard
             </Text>
@@ -253,7 +253,7 @@ export default function CompeteScreen() {
               setActiveTab('challenge');
             }}
           >
-            <Swords size={16} color={activeTab === 'challenge' ? COLORS.dark : COLORS.gray} />
+            <Swords size={16} color={activeTab === 'challenge' ? COLORS.primaryDark : COLORS.gray} />
             <Text style={[styles.tabButtonText, activeTab === 'challenge' && styles.tabButtonTextActive]}>
               Friend Challenge
             </Text>
@@ -334,9 +334,9 @@ export default function CompeteScreen() {
                       <Text style={[styles.podiumName, { fontWeight: '900' }]} numberOfLines={1}>
                         {topThree[0].name}
                       </Text>
-                      <Text style={[styles.podiumScore, { color: '#B38600' }]}>{topThree[0].score} pts</Text>
+                      <Text style={[styles.podiumScore, { color: COLORS.primaryDark }]}>{topThree[0].score} pts</Text>
                       <View style={[styles.podiumPedestal, { height: 95, backgroundColor: COLORS.primary }]}>
-                        <Text style={[styles.podiumRankNum, { color: COLORS.dark }]}>1</Text>
+                        <Text style={[styles.podiumRankNum, { color: COLORS.white }]}>1</Text>
                       </View>
                     </View>
                   )}
@@ -588,7 +588,7 @@ const styles = StyleSheet.create({
     color: COLORS.gray,
   },
   periodTextActive: {
-    color: COLORS.dark,
+    color: COLORS.white,
   },
   centerBox: {
     paddingVertical: 60,
@@ -632,7 +632,7 @@ const styles = StyleSheet.create({
   playNowBtnText: {
     fontSize: 14,
     fontWeight: '800',
-    color: COLORS.dark,
+    color: COLORS.white,
   },
   podiumContainer: {
     flexDirection: 'row',
@@ -814,7 +814,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.sm,
     borderWidth: 1,
-    borderColor: '#F0D060',
+    borderColor: '#F1B5B5',
   },
   codeLabel: {
     fontSize: 11,

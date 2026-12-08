@@ -4,13 +4,13 @@
     "slug": "trivia-quest",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/TOR.png",
     "scheme": "triviaquest",
     "userInterfaceStyle": "automatic",
     "splash": {
-      "image": "./assets/images/splash-icon.png",
+      "image": "./assets/TOR.png",
       "resizeMode": "contain",
-      "backgroundColor": "#FFD028"
+      "backgroundColor": "#0D0D11"
     },
     "ios": {
       "supportsTablet": true,
@@ -18,15 +18,15 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundColor": "#FFD028"
+        "foregroundImage": "./assets/TOR.png",
+        "backgroundColor": "#0D0D11"
       },
       "package": "com.triviaquest.app"
     },
     "web": {
       "bundler": "metro",
       "output": "single",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/TOR.png"
     },
     "plugins": [
       "expo-router",

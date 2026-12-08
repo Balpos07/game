@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Flame, Sparkles } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { useRouter } from 'expo-router';
@@ -16,9 +16,11 @@ export default function Header({ streak = 0, level = 1, avatar = '🇳🇬' }: H
   return (
     <View style={styles.container}>
       <View style={styles.brandRow}>
-        <View style={styles.logoBadge}>
-          <Text style={styles.logoEmoji}>💡</Text>
-        </View>
+        <Image
+          source={require('../../assets/TOR.png')}
+          style={styles.logoImage}
+          accessibilityLabel="The Unpacking logo"
+        />
         <View>
           <Text style={styles.title}>THE UNPACKING</Text>
           <Text style={styles.subtitle}>Play Along · Think. Play. Unpack.</Text>
@@ -64,19 +66,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.sm,
   },
-  logoBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#F0D060',
-  },
-  logoEmoji: {
-    fontSize: 20,
-  },
+  logoImage: { width: 48, height: 48, borderRadius: 12 },
   title: {
     fontSize: 18,
     fontWeight: '800',

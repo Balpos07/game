@@ -4,6 +4,10 @@
 
 A cross-platform game experience inspired by meaningful conversations, faith, culture, everyday life, knowledge and entertainment.
 
+## Branding
+
+The app uses `assets/TOR.png` for its logo, app icon, splash screen, and web favicon. Its core palette is the image’s red (`#DE2B2B`), near-black (`#0D0D11`), and white.
+
 ## Run locally
 
 ```bash
@@ -23,6 +27,8 @@ Open the general Expo development menu with:
 ```bash
 npm start
 ```
+
+Vercel builds the static web app with `npx expo export --platform web` and publishes `dist/`.
 
 ## Firebase setup
 

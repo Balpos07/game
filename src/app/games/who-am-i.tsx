@@ -263,7 +263,7 @@ export default function WhoAmIGameScreen() {
             </View>
           </View>
           <TouchableOpacity accessibilityRole="button" style={styles.primaryButton} onPress={restart}>
-            <RotateCcw size={17} color={COLORS.dark} />
+            <RotateCcw size={17} color={COLORS.white} />
             <Text style={styles.primaryButtonText}>Play another round</Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -347,7 +347,7 @@ export default function WhoAmIGameScreen() {
                 onPress={submitGuess}
                 disabled={!guess.trim()}
               >
-                <Send size={16} color={COLORS.dark} />
+                <Send size={16} color={COLORS.white} />
                 <Text style={styles.primaryButtonText}>Lock in answer</Text>
               </TouchableOpacity>
             </View>
@@ -465,7 +465,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
   },
   disabledButton: { opacity: 0.5 },
-  primaryButtonText: { color: COLORS.dark, fontSize: 14, fontWeight: '900' },
+  primaryButtonText: { color: COLORS.white, fontSize: 14, fontWeight: '900' },
   resultCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',

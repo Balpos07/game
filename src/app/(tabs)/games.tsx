@@ -136,7 +136,7 @@ export default function GamesScreen() {
                     }
                   }}
                 >
-                  <Play size={18} color={COLORS.dark} fill={COLORS.dark} />
+                  <Play size={18} color={COLORS.white} fill={COLORS.white} />
                 </TouchableOpacity>
               ) : (
                 <View style={styles.lockIcon}>

@@ -97,7 +97,7 @@ export default function ChallengesScreen() {
             <Text style={styles.featuredTitle}>Five-question sprint</Text>
             <Text style={styles.featuredDescription}>A fresh mixed round worth +10 XP on completion.</Text>
           </View>
-          <Sparkles size={20} color={COLORS.primaryDark} />
+          <Sparkles size={20} color={COLORS.white} />
         </TouchableOpacity>
 
         <View style={styles.section}>
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primaryLight,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#F0D978',
+    borderColor: '#F1B5B5',
     padding: SPACING.lg,
   },
   featuredIcon: {

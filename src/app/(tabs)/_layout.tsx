@@ -9,7 +9,7 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: COLORS.dark,
+        tabBarActiveTintColor: COLORS.primaryDark,
         tabBarInactiveTintColor: '#94A3B8',
         tabBarStyle: {
           backgroundColor: '#FFFFFF',
@@ -42,10 +42,10 @@ export default function TabLayout() {
         name="games"
         options={{
           title: 'Games',
-          tabBarIcon: ({ color, size, focused }) => (
+          tabBarIcon: ({ color, size }) => (
             <LibraryBig
               size={size}
-              color={focused ? COLORS.blue : color}
+              color={color}
             />
           ),
         }}
@@ -57,8 +57,8 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size, focused }) => (
             <Trophy
               size={size}
-              color={focused ? '#FA7B17' : color}
-              fill={focused ? '#FFE680' : 'none'}
+              color={color}
+              fill={focused ? COLORS.primaryLight : 'none'}
             />
           ),
         }}
@@ -67,10 +67,10 @@ export default function TabLayout() {
         name="challenges"
         options={{
           title: 'Challenges',
-          tabBarIcon: ({ color, size, focused }) => (
+          tabBarIcon: ({ color, size }) => (
             <Target
               size={size}
-              color={focused ? COLORS.blue : color}
+              color={color}
             />
           ),
         }}
@@ -79,10 +79,10 @@ export default function TabLayout() {
         name="profile"
         options={{
           title: 'Profile',
-          tabBarIcon: ({ color, size, focused }) => (
+          tabBarIcon: ({ color, size }) => (
             <User
               size={size}
-              color={focused ? COLORS.green : color}
+              color={color}
             />
           ),
         }}

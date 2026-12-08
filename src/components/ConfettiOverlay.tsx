@@ -3,7 +3,7 @@ import { View, StyleSheet, Animated, Dimensions } from 'react-native';
 
 const { width, height } = Dimensions.get('window');
 
-const CONFETTI_COLORS = ['#FFD028', '#3186FF', '#1E8E3E', '#EA4335', '#FA7B17', '#8430CE'];
+const CONFETTI_COLORS = ['#DE2B2B', '#0D0D11', '#FFFFFF', '#3186FF', '#1E8E3E', '#8430CE'];
 
 type Particle = {
   x: number;

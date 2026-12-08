@@ -223,7 +223,7 @@ export default function ProfileScreen() {
               </Text>
 
               <View style={styles.levelTag}>
-                <Award size={14} color="#76520D" />
+                <Award size={14} color={COLORS.primaryDark} />
                 <Text style={styles.levelTagText}>Level {currentLevel} Player</Text>
               </View>
             </View>
@@ -244,7 +244,7 @@ export default function ProfileScreen() {
                   setAuthModalVisible(true);
                 }}
               >
-                <LogIn size={16} color={COLORS.dark} />
+                <LogIn size={16} color={COLORS.white} />
                 <Text style={styles.loginSmallBtnText}>Sign In</Text>
               </TouchableOpacity>
             )}
@@ -495,7 +495,7 @@ export default function ProfileScreen() {
             </View>
             <View style={styles.signInBannerBtn}>
               <Text style={styles.signInBannerBtnText}>Connect</Text>
-              <ChevronRight size={16} color={COLORS.dark} />
+              <ChevronRight size={16} color={COLORS.white} />
             </View>
           </TouchableOpacity>
         )}
@@ -568,7 +568,7 @@ export default function ProfileScreen() {
               disabled={authSubmitting}
             >
               {authSubmitting ? (
-                <ActivityIndicator color={COLORS.dark} />
+                <ActivityIndicator color={COLORS.white} />
               ) : (
                 <Text style={styles.submitBtnText}>
                   {isSignUp ? 'Create Account' : 'Sign In'}
@@ -668,7 +668,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#FFF2C6',
+    backgroundColor: COLORS.primaryLight,
     alignSelf: 'flex-start',
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -678,7 +678,7 @@ const styles = StyleSheet.create({
   levelTagText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#76520D',
+    color: COLORS.primaryDark,
   },
   logoutBtn: {
     padding: 8,
@@ -697,7 +697,7 @@ const styles = StyleSheet.create({
   loginSmallBtnText: {
     fontSize: 12,
     fontWeight: '800',
-    color: COLORS.dark,
+    color: COLORS.white,
   },
   xpSection: {
     marginTop: SPACING.sm,
@@ -980,7 +980,7 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#F0D060',
+    borderColor: '#F1B5B5',
     marginTop: SPACING.sm,
   },
   signInBannerTextWrap: {
@@ -994,7 +994,7 @@ const styles = StyleSheet.create({
   },
   signInBannerSub: {
     fontSize: 11,
-    color: '#76520D',
+    color: COLORS.primaryDark,
     marginTop: 2,
     lineHeight: 15,
   },
@@ -1009,7 +1009,7 @@ const styles = StyleSheet.create({
   signInBannerBtnText: {
     fontSize: 12,
     fontWeight: '800',
-    color: COLORS.dark,
+    color: COLORS.white,
   },
   modalOverlay: {
     flex: 1,
@@ -1087,7 +1087,7 @@ const styles = StyleSheet.create({
   submitBtnText: {
     fontSize: 15,
     fontWeight: '800',
-    color: COLORS.dark,
+    color: COLORS.white,
   },
   guestBtn: {
     paddingVertical: 12,

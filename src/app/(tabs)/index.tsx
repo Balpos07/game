@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -121,20 +122,25 @@ export default function PlayScreen() {
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.topRow}>
-          <View>
+          <Image
+            source={require('../../../assets/TOR.png')}
+            style={styles.brandImage}
+            accessibilityLabel="The Unpacking with Ayomiposi Balogun logo"
+          />
+          <View style={styles.brandCopy}>
             <Text style={styles.wordmark}>THE UNPACKING</Text>
             <Text style={styles.greeting}>Ready to play{user?.displayName ? `, ${user.displayName}` : ''}?</Text>
           </View>
-          {questionBankError && (
-            <View accessibilityRole="alert" style={styles.questionWarning}>
-              <Text style={styles.questionWarningText}>{questionBankError}</Text>
-            </View>
-          )}
           <View style={styles.streakBadge}>
             <Flame size={17} color={COLORS.orange} fill={COLORS.orangeLight} />
             <Text style={styles.streakText}>{progress.currentDailyStreak} day{progress.currentDailyStreak === 1 ? '' : 's'}</Text>
           </View>
         </View>
+        {questionBankError && (
+          <View accessibilityRole="alert" style={styles.questionWarning}>
+            <Text style={styles.questionWarningText}>{questionBankError}</Text>
+          </View>
+        )}
 
         <FadeInView>
           <View style={styles.heroCard}>
@@ -156,7 +162,7 @@ export default function PlayScreen() {
               style={styles.primaryButton}
               onPress={() => playGame(dailyGame.id)}
             >
-              <Play size={16} color={COLORS.dark} fill={COLORS.dark} />
+              <Play size={16} color={COLORS.white} fill={COLORS.white} />
               <Text style={styles.primaryButtonText}>Play today’s pick</Text>
             </TouchableOpacity>
           </View>
@@ -286,9 +292,11 @@ export default function PlayScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.background },
   content: { padding: SPACING.lg, paddingBottom: 36, gap: SPACING.md },
-  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: SPACING.xs },
-  wordmark: { color: COLORS.blueDark, fontSize: 9, fontWeight: '900', letterSpacing: 1.5 },
-  greeting: { marginTop: 4, color: COLORS.dark, fontSize: 20, fontWeight: '900' },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, paddingVertical: SPACING.xs },
+  brandImage: { width: 62, height: 62, borderRadius: 14 },
+  brandCopy: { flex: 1 },
+  wordmark: { color: COLORS.primaryDark, fontSize: 9, fontWeight: '900', letterSpacing: 1.5 },
+  greeting: { marginTop: 4, color: COLORS.dark, fontSize: 17, fontWeight: '900' },
   streakBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: COLORS.orangeLight, borderRadius: 13, paddingHorizontal: 10, paddingVertical: 8 },
   streakText: { color: COLORS.dark, fontSize: 11, fontWeight: '900' },
   questionWarning: { backgroundColor: COLORS.orangeLight, borderRadius: 12, padding: SPACING.md },
@@ -297,14 +305,14 @@ const styles = StyleSheet.create({
   heroTopline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   heroTag: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: COLORS.white, borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5 },
   heroTagText: { color: COLORS.dark, fontSize: 9, fontWeight: '900', letterSpacing: 0.6 },
-  levelText: { color: COLORS.dark, fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
-  heroTitle: { marginTop: SPACING.lg, color: COLORS.dark, fontSize: 26, lineHeight: 32, fontWeight: '900' },
-  heroSubtitle: { marginTop: SPACING.xs, color: '#4E431E', fontSize: 12, lineHeight: 18 },
-  levelTrack: { height: 6, marginTop: SPACING.lg, backgroundColor: 'rgba(255,255,255,0.65)', borderRadius: 6, overflow: 'hidden' },
-  levelFill: { height: '100%', backgroundColor: COLORS.dark, borderRadius: 6 },
-  levelProgress: { marginTop: 5, color: '#4E431E', fontSize: 9, fontWeight: '700' },
-  primaryButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: SPACING.lg, backgroundColor: COLORS.white, borderRadius: 14 },
-  primaryButtonText: { color: COLORS.dark, fontSize: 13, fontWeight: '900' },
+  levelText: { color: COLORS.white, fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
+  heroTitle: { marginTop: SPACING.lg, color: COLORS.white, fontSize: 26, lineHeight: 32, fontWeight: '900' },
+  heroSubtitle: { marginTop: SPACING.xs, color: '#FCECEC', fontSize: 12, lineHeight: 18 },
+  levelTrack: { height: 6, marginTop: SPACING.lg, backgroundColor: 'rgba(255,255,255,0.35)', borderRadius: 6, overflow: 'hidden' },
+  levelFill: { height: '100%', backgroundColor: COLORS.white, borderRadius: 6 },
+  levelProgress: { marginTop: 5, color: COLORS.white, fontSize: 9, fontWeight: '700' },
+  primaryButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: SPACING.lg, backgroundColor: COLORS.dark, borderRadius: 14 },
+  primaryButtonText: { color: COLORS.white, fontSize: 13, fontWeight: '900' },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: SPACING.md },
   sectionTitle: { color: COLORS.dark, fontSize: 16, fontWeight: '900' },
   sectionSubtitle: { marginTop: 2, color: COLORS.gray, fontSize: 10 },

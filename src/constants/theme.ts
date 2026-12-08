@@ -1,8 +1,8 @@
 export const COLORS = {
   // Brand Accents
-  primary: '#FFD028', // Golden yellow
-  primaryLight: '#FFF6D6',
-  primaryDark: '#D4A300',
+  primary: '#DE2B2B',
+  primaryLight: '#FCE8E8',
+  primaryDark: '#B3261E',
 
   blue: '#3186FF',
   blueLight: '#EAF2FF',
@@ -23,7 +23,7 @@ export const COLORS = {
   orangeLight: '#FEF0E6',
 
   // Neutrals
-  dark: '#1E1E1E',
+  dark: '#0D0D11',
   slate: '#2D3139',
   gray: '#5F6368',
   grayLight: '#9AA0A6',

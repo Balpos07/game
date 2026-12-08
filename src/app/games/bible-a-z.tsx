@@ -323,7 +323,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   submitButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primary, borderRadius: 14 },
-  submitText: { color: COLORS.dark, fontSize: 14, fontWeight: '900' },
+  submitText: { color: COLORS.white, fontSize: 14, fontWeight: '900' },
   feedback: { gap: SPACING.sm, borderWidth: 1, borderRadius: 18, padding: SPACING.lg },
   feedbackCorrect: { backgroundColor: COLORS.greenLight, borderColor: '#B7E2C2' },
   feedbackWrong: { backgroundColor: COLORS.orangeLight, borderColor: '#FCD8BA' },

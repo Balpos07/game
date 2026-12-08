@@ -347,7 +347,7 @@ export default function QuizScreen() {
             <Text style={styles.scoreCardLabel}>FINAL SCORE</Text>
             <Text style={styles.scoreCardValue}>{score.toLocaleString()}</Text>
             <View style={styles.xpEarnedPill}>
-              <Sparkles size={14} color="#76520D" />
+              <Sparkles size={14} color={COLORS.primaryDark} />
               <Text style={styles.xpEarnedText}>+{earnedXp} Play Along XP</Text>
             </View>
           </View>
@@ -406,7 +406,7 @@ export default function QuizScreen() {
           {/* Actions */}
           <View style={styles.resultsActionGroup}>
             <TouchableOpacity style={styles.primaryActionBtn} onPress={handlePlayAgain} activeOpacity={0.85}>
-              <RotateCcw size={18} color={COLORS.dark} />
+              <RotateCcw size={18} color={COLORS.white} />
               <Text style={styles.primaryActionBtnText}>Play Again</Text>
             </TouchableOpacity>
 
@@ -630,7 +630,7 @@ export default function QuizScreen() {
               <Text style={styles.nextBtnText}>
                 {currentQuestionIndex + 1 >= totalQuestions ? 'View Results' : 'Next Question'}
               </Text>
-              <ChevronRight size={18} color={COLORS.dark} />
+              <ChevronRight size={18} color={COLORS.white} />
             </TouchableOpacity>
           </View>
         )}
@@ -696,7 +696,7 @@ const styles = StyleSheet.create({
   },
   scoreBadge: {
     alignItems: 'center',
-    backgroundColor: '#FFF2C6',
+    backgroundColor: COLORS.primaryLight,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 10,
@@ -704,12 +704,12 @@ const styles = StyleSheet.create({
   scoreText: {
     fontSize: 13,
     fontWeight: '900',
-    color: '#76520D',
+    color: COLORS.primaryDark,
   },
   scoreLabel: {
     fontSize: 8,
     fontWeight: '800',
-    color: '#76520D',
+    color: COLORS.primaryDark,
   },
   quizScrollContent: {
     paddingHorizontal: SPACING.lg,
@@ -954,7 +954,7 @@ const styles = StyleSheet.create({
   nextBtnText: {
     fontSize: 14,
     fontWeight: '800',
-    color: COLORS.dark,
+    color: COLORS.white,
   },
 
   // Results Styles
@@ -972,7 +972,7 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: '#FFF2C6',
+    backgroundColor: COLORS.primaryLight,
     borderWidth: 2,
     borderColor: COLORS.primary,
     alignItems: 'center',
@@ -1032,7 +1032,7 @@ const styles = StyleSheet.create({
   xpEarnedText: {
     fontSize: 12,
     fontWeight: '800',
-    color: '#76520D',
+    color: COLORS.primaryDark,
   },
   resultsStatsGrid: {
     flexDirection: 'row',
@@ -1093,7 +1093,7 @@ const styles = StyleSheet.create({
   primaryActionBtnText: {
     fontSize: 15,
     fontWeight: '800',
-    color: COLORS.dark,
+    color: COLORS.white,
   },
   secondaryActionBtn: {
     flexDirection: 'row',

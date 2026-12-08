@@ -231,7 +231,7 @@ export default function IsItBiblicalScreen() {
             </View>
           </View>
           <TouchableOpacity accessibilityRole="button" style={styles.primaryButton} onPress={restart}>
-            <RotateCcw size={17} color={COLORS.dark} />
+            <RotateCcw size={17} color={COLORS.white} />
             <Text style={styles.primaryButtonText}>Play another round</Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -444,7 +444,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: SPACING.lg,
   },
-  primaryButtonText: { color: COLORS.dark, fontSize: 14, fontWeight: '900' },
+  primaryButtonText: { color: COLORS.white, fontSize: 14, fontWeight: '900' },
   secondaryButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACING.lg },
   secondaryButtonText: { color: COLORS.gray, fontSize: 13, fontWeight: '800' },
 });
