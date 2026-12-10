@@ -4,11 +4,11 @@ import {
   SafeAreaView,
   ScrollView,
   Share,
-  StyleSheet,
-  Text,
+  StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text } from '@/components/AppText';
 import { ArrowLeft, Share2 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { collection, onSnapshot } from 'firebase/firestore';
@@ -231,6 +231,9 @@ export function GameSummary({
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.background },
   topBar: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
@@ -260,13 +263,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   scoreBadgeText: { fontSize: 13, fontWeight: '900', color: COLORS.dark },
-  progressWrap: { paddingHorizontal: SPACING.lg, paddingTop: SPACING.md, gap: 7 },
+  progressWrap: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: SPACING.lg, paddingTop: SPACING.md, gap: 7 },
   progressRow: { flexDirection: 'row', justifyContent: 'space-between' },
   progressText: { fontSize: 9, fontWeight: '900', letterSpacing: 0.6, color: COLORS.gray },
   progressTrack: { height: 6, backgroundColor: COLORS.border, borderRadius: 6, overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 6 },
-  content: { flexGrow: 1, padding: SPACING.lg, gap: SPACING.lg },
-  summaryContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: SPACING.xl, gap: SPACING.md },
+  content: { width: '100%', maxWidth: 760, alignSelf: 'center', flexGrow: 1, padding: SPACING.lg, gap: SPACING.lg },
+  summaryContent: { width: '100%', maxWidth: 760, alignSelf: 'center', flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: SPACING.xl, gap: SPACING.md },
   summaryMark: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 24 },
   summaryEmoji: { fontSize: 32 },
   summaryTitle: { color: COLORS.dark, fontSize: 24, fontWeight: '900', textAlign: 'center' },

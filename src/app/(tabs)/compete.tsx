@@ -1,15 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  TextInput,
   Share,
   ActivityIndicator,
   SafeAreaView,
 } from 'react-native';
+import { Text, TextInput } from '@/components/AppText';
 import { Trophy, Users, Swords, Share2, Sparkles, AlertCircle, Check } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { collection, onSnapshot, query, orderBy, limit } from 'firebase/firestore';
@@ -515,16 +514,20 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
   },
   header: {
-    paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.md,
-    paddingBottom: SPACING.sm,
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 12,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
     gap: SPACING.sm,
   },
   headerTitle: {
-    fontSize: 20,
+    fontSize: 24,
+    lineHeight: 30,
     fontWeight: '900',
     color: COLORS.dark,
   },
@@ -561,8 +564,13 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
   },
   scrollContent: {
-    padding: SPACING.lg,
-    gap: SPACING.lg,
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 40,
+    gap: 16,
   },
   periodRow: {
     flexDirection: 'row',

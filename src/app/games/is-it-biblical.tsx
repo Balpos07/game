@@ -2,11 +2,11 @@ import React, { useRef, useState } from 'react';
 import {
   SafeAreaView,
   ScrollView,
-  StyleSheet,
-  Text,
+  StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text } from '@/components/AppText';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, CheckCircle2, ChevronRight, RotateCcw, Sparkles, XCircle } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
@@ -331,6 +331,9 @@ export default function IsItBiblicalScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.background },
   topBar: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
@@ -360,7 +363,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   scoreBadgeText: { fontSize: 13, fontWeight: '900', color: COLORS.dark },
-  gameContent: { flexGrow: 1, padding: SPACING.lg, gap: SPACING.lg },
+  gameContent: { width: '100%', maxWidth: 760, alignSelf: 'center', flexGrow: 1, padding: SPACING.lg, gap: SPACING.lg },
   progressRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   progressText: { color: COLORS.gray, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
   pointsHint: { color: COLORS.primaryDark, fontSize: 11, fontWeight: '800' },
@@ -413,7 +416,7 @@ const styles = StyleSheet.create({
     marginTop: SPACING.xs,
   },
   nextButtonText: { color: COLORS.dark, fontSize: 13, fontWeight: '900' },
-  finishedContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: SPACING.xl, gap: SPACING.md },
+  finishedContent: { width: '100%', maxWidth: 760, alignSelf: 'center', flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: SPACING.xl, gap: SPACING.md },
   finishIcon: { width: 76, height: 76, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 26 },
   finishTitle: { fontSize: 24, fontWeight: '900', color: COLORS.dark },
   finishSubtitle: { fontSize: 13, color: COLORS.gray, textAlign: 'center' },

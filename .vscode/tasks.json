@@ -1,0 +1,11 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Start Expo web preview",
+			"type": "shell",
+			"command": "npm run web",
+			"isBackground": true
+		}
+	]
+}

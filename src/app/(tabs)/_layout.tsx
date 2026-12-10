@@ -12,16 +12,25 @@ export default function TabLayout() {
         tabBarActiveTintColor: COLORS.primaryDark,
         tabBarInactiveTintColor: '#94A3B8',
         tabBarStyle: {
+          width: '100%',
+          maxWidth: 760,
+          alignSelf: 'center',
           backgroundColor: '#FFFFFF',
-          borderTopColor: COLORS.border,
+          borderTopColor: '#ECECEF',
           borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 88 : 64,
-          paddingBottom: Platform.OS === 'ios' ? 28 : 10,
+          height: Platform.OS === 'ios' ? 88 : 68,
+          paddingBottom: Platform.OS === 'ios' ? 28 : 12,
           paddingTop: 8,
+          shadowColor: '#171A24',
+          shadowOffset: { width: 0, height: -4 },
+          shadowOpacity: 0.04,
+          shadowRadius: 12,
+          elevation: 8,
         },
         tabBarLabelStyle: {
           fontSize: 12,
           fontWeight: '700',
+          fontFamily: 'SpaceGrotesk_700Bold',
         },
       }}
     >

@@ -4,11 +4,11 @@ import {
   Image,
   SafeAreaView,
   ScrollView,
-  StyleSheet,
-  Text,
+  StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text } from '@/components/AppText';
 import { useRouter } from 'expo-router';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import {
@@ -146,13 +146,13 @@ export default function PlayScreen() {
           <View style={styles.heroCard}>
             <View style={styles.heroTopline}>
               <View style={styles.heroTag}>
-                <Sparkles size={13} color={COLORS.primaryDark} />
-                <Text style={styles.heroTagText}>PLAY ALONG</Text>
+                <Sparkles size={13} color={COLORS.primary} />
+                <Text style={styles.heroTagText}>TODAY'S PICK</Text>
               </View>
               <Text style={styles.levelText}>LEVEL {level}</Text>
             </View>
             <Text style={styles.heroTitle}>Think. Play. Unpack.</Text>
-            <Text style={styles.heroSubtitle}>Quick games for curious minds, meaningful conversations and a little friendly competition.</Text>
+            <Text style={styles.heroSubtitle}>A few minutes of thoughtful fun for curious minds and meaningful conversations.</Text>
             <View style={styles.levelTrack}>
               <View style={[styles.levelFill, { width: `${Math.min(100, (levelXp / XP_PER_LEVEL) * 100)}%` }]} />
             </View>
@@ -291,46 +291,46 @@ export default function PlayScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.background },
-  content: { padding: SPACING.lg, paddingBottom: 36, gap: SPACING.md },
-  topRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, paddingVertical: SPACING.xs },
-  brandImage: { width: 62, height: 62, borderRadius: 14 },
+  content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40, gap: 16 },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
+  brandImage: { width: 52, height: 52, borderRadius: 13 },
   brandCopy: { flex: 1 },
-  wordmark: { color: COLORS.primaryDark, fontSize: 9, fontWeight: '900', letterSpacing: 1.5 },
-  greeting: { marginTop: 4, color: COLORS.dark, fontSize: 17, fontWeight: '900' },
-  streakBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: COLORS.orangeLight, borderRadius: 13, paddingHorizontal: 10, paddingVertical: 8 },
-  streakText: { color: COLORS.dark, fontSize: 11, fontWeight: '900' },
+  wordmark: { color: COLORS.primaryDark, fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
+  greeting: { marginTop: 3, color: COLORS.dark, fontSize: 20, lineHeight: 26, fontWeight: '900' },
+  streakBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#FFF5E8', borderWidth: 1, borderColor: '#F8DFBF', borderRadius: 20, paddingHorizontal: 11, paddingVertical: 8 },
+  streakText: { color: '#8A4D12', fontSize: 12, fontWeight: '900' },
   questionWarning: { backgroundColor: COLORS.orangeLight, borderRadius: 12, padding: SPACING.md },
   questionWarningText: { color: COLORS.dark, fontSize: 10, lineHeight: 15 },
-  heroCard: { backgroundColor: COLORS.primary, borderRadius: 24, padding: SPACING.xl, ...SHADOWS.md },
+  heroCard: { backgroundColor: COLORS.dark, borderRadius: 22, padding: 22, shadowColor: '#171A24', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.12, shadowRadius: 18, elevation: 6 },
   heroTopline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  heroTag: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: COLORS.white, borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5 },
-  heroTagText: { color: COLORS.dark, fontSize: 9, fontWeight: '900', letterSpacing: 0.6 },
-  levelText: { color: COLORS.white, fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
-  heroTitle: { marginTop: SPACING.lg, color: COLORS.white, fontSize: 26, lineHeight: 32, fontWeight: '900' },
-  heroSubtitle: { marginTop: SPACING.xs, color: '#FCECEC', fontSize: 12, lineHeight: 18 },
-  levelTrack: { height: 6, marginTop: SPACING.lg, backgroundColor: 'rgba(255,255,255,0.35)', borderRadius: 6, overflow: 'hidden' },
-  levelFill: { height: '100%', backgroundColor: COLORS.white, borderRadius: 6 },
-  levelProgress: { marginTop: 5, color: COLORS.white, fontSize: 9, fontWeight: '700' },
-  primaryButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: SPACING.lg, backgroundColor: COLORS.dark, borderRadius: 14 },
+  heroTag: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.white, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 6 },
+  heroTagText: { color: COLORS.primaryDark, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  levelText: { color: '#C8CBD3', fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
+  heroTitle: { marginTop: 18, color: COLORS.white, fontSize: 32, lineHeight: 38, fontWeight: '900' },
+  heroSubtitle: { marginTop: 8, maxWidth: 520, color: '#CDD0D8', fontSize: 14, lineHeight: 21 },
+  levelTrack: { height: 7, marginTop: 18, backgroundColor: '#343844', borderRadius: 7, overflow: 'hidden' },
+  levelFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 7 },
+  levelProgress: { marginTop: 7, color: '#C8CBD3', fontSize: 11, fontWeight: '700' },
+  primaryButton: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 18, backgroundColor: COLORS.primary, borderRadius: 12 },
   primaryButtonText: { color: COLORS.white, fontSize: 13, fontWeight: '900' },
-  sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: SPACING.md },
-  sectionTitle: { color: COLORS.dark, fontSize: 16, fontWeight: '900' },
-  sectionSubtitle: { marginTop: 2, color: COLORS.gray, fontSize: 10 },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
+  sectionTitle: { color: COLORS.dark, fontSize: 19, lineHeight: 24, fontWeight: '900' },
+  sectionSubtitle: { marginTop: 3, color: COLORS.gray, fontSize: 12, lineHeight: 17 },
   dailyLabel: { color: COLORS.greenDark, backgroundColor: COLORS.greenLight, overflow: 'hidden', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
-  dailyCard: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, padding: SPACING.md, ...SHADOWS.sm },
-  dailyIcon: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 15 },
+  dailyCard: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, padding: 14, ...SHADOWS.sm },
+  dailyIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 14 },
   dailyEmoji: { fontSize: 25 },
   dailyCopy: { flex: 1, gap: 4 },
-  dailyTitle: { color: COLORS.dark, fontSize: 13, fontWeight: '900' },
-  dailyDescription: { color: COLORS.gray, fontSize: 10, lineHeight: 15 },
+  dailyTitle: { color: COLORS.dark, fontSize: 15, lineHeight: 20, fontWeight: '900' },
+  dailyDescription: { color: COLORS.gray, fontSize: 12, lineHeight: 17 },
   seeAll: { color: COLORS.blueDark, fontSize: 11, fontWeight: '900' },
   gameList: { gap: SPACING.sm },
-  gameRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, padding: SPACING.md },
-  gameEmojiWrap: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.blueLight, borderRadius: 13 },
+  gameRow: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, padding: 14 },
+  gameEmojiWrap: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.blueLight, borderRadius: 13 },
   gameEmoji: { fontSize: 22 },
   gameCopy: { flex: 1, gap: 3 },
-  gameTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
-  gameMeta: { color: COLORS.gray, fontSize: 9, textTransform: 'capitalize' },
+  gameTitle: { color: COLORS.dark, fontSize: 14, lineHeight: 19, fontWeight: '900' },
+  gameMeta: { color: COLORS.gray, fontSize: 11, textTransform: 'capitalize' },
   recentCard: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 17, padding: SPACING.md },
   recentIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.blueLight, borderRadius: 12 },
   recentCopy: { flex: 1, gap: 3 },

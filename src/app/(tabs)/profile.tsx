@@ -1,16 +1,15 @@
 import React, { useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  TextInput,
   Modal,
   ActivityIndicator,
   SafeAreaView,
   Alert,
 } from 'react-native';
+import { Text, TextInput } from '@/components/AppText';
 import {
   User,
   Award,
@@ -615,9 +614,12 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
   },
   scrollContent: {
-    paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.md,
-    paddingBottom: SPACING.xxl,
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 40,
   },
   profileHeaderCard: {
     backgroundColor: COLORS.surface,

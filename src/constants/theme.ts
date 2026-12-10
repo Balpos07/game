@@ -1,8 +1,10 @@
+export const FONT_FAMILY = 'SpaceGrotesk_400Regular';
+
 export const COLORS = {
   // Brand Accents
-  primary: '#DE2B2B',
-  primaryLight: '#FCE8E8',
-  primaryDark: '#B3261E',
+  primary: '#C92A37',
+  primaryLight: '#FFF0F1',
+  primaryDark: '#9F1D28',
 
   blue: '#3186FF',
   blueLight: '#EAF2FF',
@@ -23,14 +25,14 @@ export const COLORS = {
   orangeLight: '#FEF0E6',
 
   // Neutrals
-  dark: '#0D0D11',
-  slate: '#2D3139',
-  gray: '#5F6368',
-  grayLight: '#9AA0A6',
-  border: '#E2E8F0',
-  borderLight: '#F1F5F9',
+  dark: '#171A24',
+  slate: '#343A48',
+  gray: '#686F7D',
+  grayLight: '#A8ADB7',
+  border: '#E7E7EC',
+  borderLight: '#F4F4F7',
   cardBg: '#FFFFFF',
-  background: '#F8FAFC',
+  background: '#F7F7F9',
   surface: '#FFFFFF',
   white: '#FFFFFF',
   overlay: 'rgba(0, 0, 0, 0.5)',

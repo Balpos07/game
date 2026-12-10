@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  StyleSheet,
-  Text,
+  StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text } from '@/components/AppText';
 import { CheckCircle2, Clock3, XCircle } from 'lucide-react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { GameFrame, GameSummary } from '@/components/games/GameFrame';

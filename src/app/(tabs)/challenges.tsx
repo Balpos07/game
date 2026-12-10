@@ -2,11 +2,11 @@ import React from 'react';
 import {
   SafeAreaView,
   ScrollView,
-  StyleSheet,
-  Text,
+  StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text } from '@/components/AppText';
 import { useRouter } from 'expo-router';
 import { CalendarDays, CheckCircle2, Lock, Sparkles, Target } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
@@ -179,15 +179,19 @@ export default function ChallengesScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.surface },
   header: {
-    paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.md,
-    paddingBottom: SPACING.md,
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 16,
+    backgroundColor: COLORS.background,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
-  headerTitle: { fontSize: 20, fontWeight: '900', color: COLORS.dark },
-  headerSubtitle: { marginTop: 2, fontSize: 12, color: COLORS.gray, fontWeight: '600' },
-  scrollContent: { padding: SPACING.lg, gap: SPACING.lg, backgroundColor: COLORS.background },
+  headerTitle: { fontSize: 24, lineHeight: 30, fontWeight: '900', color: COLORS.dark },
+  headerSubtitle: { marginTop: 4, fontSize: 13, lineHeight: 18, color: COLORS.gray, fontWeight: '600' },
+  scrollContent: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40, gap: 18, backgroundColor: COLORS.background },
   featuredCard: {
     flexDirection: 'row',
     alignItems: 'center',

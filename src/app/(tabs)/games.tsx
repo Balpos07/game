@@ -2,11 +2,11 @@ import React, { useMemo, useState } from 'react';
 import {
   SafeAreaView,
   ScrollView,
-  StyleSheet,
-  Text,
+  StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text } from '@/components/AppText';
 import { useRouter } from 'expo-router';
 import { Lock, Play } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
@@ -173,20 +173,24 @@ function FilterPill({
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.surface },
+  safeArea: { flex: 1, backgroundColor: COLORS.background },
   header: {
-    paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.md,
-    paddingBottom: SPACING.md,
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 16,
+    backgroundColor: COLORS.background,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
-  headerTitle: { fontSize: 20, fontWeight: '900', color: COLORS.dark },
-  headerSubtitle: { marginTop: 2, fontSize: 12, color: COLORS.gray, fontWeight: '600' },
+  headerTitle: { fontSize: 24, lineHeight: 30, fontWeight: '900', color: COLORS.dark },
+  headerSubtitle: { marginTop: 4, fontSize: 13, color: COLORS.gray, fontWeight: '600' },
   questionWarning: { backgroundColor: COLORS.orangeLight, borderBottomWidth: 1, borderBottomColor: COLORS.orange, paddingHorizontal: SPACING.lg, paddingVertical: SPACING.sm },
   questionWarningText: { color: COLORS.dark, fontSize: 11, lineHeight: 16 },
-  content: { padding: SPACING.lg, gap: SPACING.md, backgroundColor: COLORS.background },
-  filterTitle: { fontSize: 13, fontWeight: '800', color: COLORS.dark, marginTop: SPACING.xs },
+  content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40, gap: 14, backgroundColor: COLORS.background },
+  filterTitle: { fontSize: 13, fontWeight: '900', color: COLORS.dark, marginTop: 2 },
   filterRow: { gap: SPACING.sm, paddingVertical: 2 },
   difficultyRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm },
   filterPill: {
@@ -195,7 +199,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 18,
+    borderRadius: 16,
     paddingHorizontal: SPACING.md,
     paddingVertical: 7,
   },
