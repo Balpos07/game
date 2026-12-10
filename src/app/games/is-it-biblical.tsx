@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   SafeAreaView,
   ScrollView,
-  StyleSheet,
+  StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -271,6 +271,7 @@ export default function IsItBiblicalScreen() {
                   style={[
                     styles.choiceButton,
                     isSelected && styles.choiceSelected,
+                    isSelected && result && !result.correct && styles.choiceIncorrect,
                     isAnswer && styles.choiceCorrect,
                     isMissedAnswer && !isSelected && styles.choiceReveal,
                   ]}
@@ -371,16 +372,16 @@ const styles = StyleSheet.create({
   progressFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 6 },
   statementCard: {
     alignItems: 'center',
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.dark,
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: '#343A48',
     padding: SPACING.xl,
     ...SHADOWS.md,
   },
-  cardEyebrow: { fontSize: 10, fontWeight: '900', color: COLORS.primaryDark, letterSpacing: 1.1 },
-  statementText: { marginTop: SPACING.md, fontSize: 21, lineHeight: 30, fontWeight: '800', color: COLORS.dark, textAlign: 'center' },
-  cardHint: { marginTop: SPACING.md, fontSize: 12, lineHeight: 17, color: COLORS.gray, textAlign: 'center' },
+  cardEyebrow: { fontSize: 10, fontWeight: '900', color: '#F8C96A', letterSpacing: 1.1 },
+  statementText: { marginTop: SPACING.md, fontSize: 22, lineHeight: 31, fontWeight: '800', color: COLORS.white, textAlign: 'center' },
+  cardHint: { marginTop: SPACING.md, fontSize: 12, lineHeight: 17, color: '#CDD0D8', textAlign: 'center' },
   choices: { gap: SPACING.sm },
   choiceButton: {
     minHeight: 54,
@@ -394,6 +395,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
   },
   choiceSelected: { borderColor: COLORS.blue, backgroundColor: COLORS.blueLight },
+  choiceIncorrect: { borderColor: COLORS.red, backgroundColor: COLORS.redLight },
   choiceCorrect: { borderColor: COLORS.green, backgroundColor: COLORS.greenLight },
   choiceReveal: { borderColor: COLORS.green, backgroundColor: COLORS.greenLight },
   choiceText: { fontSize: 15, fontWeight: '800', color: COLORS.dark },

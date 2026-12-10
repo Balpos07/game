@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   SafeAreaView,
   ScrollView,
-  StyleSheet,
+  StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -16,6 +16,23 @@ import { useSoundEffects } from '@/hooks/useSoundEffects';
 import { useQuizStore } from '@/store/useQuizStore';
 
 type DifficultyFilter = GameDifficulty | 'all';
+
+function getGameTone(game: (typeof GAME_CATALOG)[number]) {
+  const category = game.categories[0];
+  if (category === 'faith' || category === 'bible') {
+    return { background: '#F3EEFF', accent: '#7252B5' };
+  }
+  if (category === 'culture' || category === 'history') {
+    return { background: '#FFF3E5', accent: '#B86B20' };
+  }
+  if (category === 'technology' || category === 'general') {
+    return { background: '#EAF3FF', accent: '#3972BA' };
+  }
+  if (category === 'relationships') {
+    return { background: '#EAF7F0', accent: '#36815A' };
+  }
+  return { background: '#FFF0F1', accent: COLORS.primary };
+}
 
 export default function GamesScreen() {
   const router = useRouter();
@@ -47,13 +64,16 @@ export default function GamesScreen() {
         <Text style={styles.headerTitle}>Game Library</Text>
         <Text style={styles.headerSubtitle}>Pick a way to think, play and unpack.</Text>
       </View>
-      {questionError && (
-        <View accessibilityRole="alert" style={styles.questionWarning}>
-          <Text style={styles.questionWarningText}>{questionError}</Text>
-        </View>
-      )}
-
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {questionError && (
+          <View accessibilityRole="alert" style={styles.questionWarning}>
+            <View style={styles.offlineMark}><Text style={styles.offlineMarkText}>✓</Text></View>
+            <View style={styles.warningCopy}>
+              <Text style={styles.warningTitle}>Ready to play offline</Text>
+              <Text style={styles.questionWarningText}>{questionError}</Text>
+            </View>
+          </View>
+        )}
         <Text style={styles.filterTitle}>Categories</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
           <FilterPill label="Everything" selected={category === 'all'} onPress={() => setCategory('all')} />
@@ -98,19 +118,32 @@ export default function GamesScreen() {
 
         {games.length === 0 ? (
           <View style={styles.emptyState}>
+            <View style={styles.emptyIcon}><Lock size={19} color={COLORS.gray} /></View>
             <Text style={styles.emptyTitle}>No games match those filters</Text>
             <Text style={styles.emptyText}>Try another category, format or difficulty.</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.resetButton}
+              onPress={() => {
+                setCategory('all');
+                setFormat('all');
+                setDifficulty('all');
+              }}
+            >
+              <Text style={styles.resetButtonText}>Clear filters</Text>
+            </TouchableOpacity>
           </View>
         ) : games.map(game => {
           const canPlay = game.available && ready;
+          const tone = getGameTone(game);
           return (
-            <View key={game.id} style={[styles.gameCard, !game.available && styles.comingSoonCard]}>
-              <View style={styles.gameIcon}>
+            <View key={game.id} style={[styles.gameCard, { borderLeftColor: tone.accent }, !game.available && styles.comingSoonCard]}>
+              <View style={[styles.gameIcon, { backgroundColor: tone.background }]}>
                 <Text style={styles.gameEmoji}>{game.emoji}</Text>
               </View>
               <View style={styles.gameCopy}>
                 <View style={styles.gameTitleRow}>
-                  <Text style={styles.gameTitle}>{game.title}</Text>
+                  <Text style={[styles.gameTitle, { color: tone.accent }]}>{game.title}</Text>
                   {!game.available && (
                     <View style={styles.statusPill}>
                       <Text style={styles.statusText}>COMING SOON</Text>
@@ -126,7 +159,7 @@ export default function GamesScreen() {
                 <TouchableOpacity
                   accessibilityRole="button"
                   accessibilityLabel={`Play ${game.title}`}
-                  style={styles.playButton}
+                  style={[styles.playButton, { backgroundColor: tone.accent }]}
                   onPress={() => {
                     if (game.id === 'trivia-sprint') {
                       startTrivia();
@@ -187,8 +220,12 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 24, lineHeight: 30, fontWeight: '900', color: COLORS.dark },
   headerSubtitle: { marginTop: 4, fontSize: 13, color: COLORS.gray, fontWeight: '600' },
-  questionWarning: { backgroundColor: COLORS.orangeLight, borderBottomWidth: 1, borderBottomColor: COLORS.orange, paddingHorizontal: SPACING.lg, paddingVertical: SPACING.sm },
-  questionWarningText: { color: COLORS.dark, fontSize: 11, lineHeight: 16 },
+  questionWarning: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#F0F8F3', borderWidth: 1, borderColor: '#D5EBDD', borderRadius: 14, padding: 12 },
+  offlineMark: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: '#DFF1E5', borderRadius: 9 },
+  offlineMarkText: { color: COLORS.greenDark, fontSize: 16, fontWeight: '900' },
+  warningCopy: { flex: 1, gap: 2 },
+  warningTitle: { color: COLORS.greenDark, fontSize: 12, fontWeight: '900' },
+  questionWarningText: { color: '#476454', fontSize: 11, lineHeight: 16 },
   content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40, gap: 14, backgroundColor: COLORS.background },
   filterTitle: { fontSize: 13, fontWeight: '900', color: COLORS.dark, marginTop: 2 },
   filterRow: { gap: SPACING.sm, paddingVertical: 2 },
@@ -224,6 +261,7 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
+    borderLeftWidth: 4,
     borderColor: COLORS.border,
     borderRadius: 18,
     padding: SPACING.md,
@@ -262,11 +300,16 @@ const styles = StyleSheet.create({
   lockIcon: { width: 38, alignItems: 'center' },
   emptyState: {
     alignItems: 'center',
-    gap: SPACING.xs,
+    gap: SPACING.sm,
     backgroundColor: COLORS.surface,
     borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: SPACING.xl,
   },
+  emptyIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.borderLight, borderRadius: 15 },
   emptyTitle: { fontSize: 14, fontWeight: '800', color: COLORS.dark },
   emptyText: { fontSize: 12, color: COLORS.gray, textAlign: 'center' },
+  resetButton: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, backgroundColor: COLORS.dark, borderRadius: 12, marginTop: 4 },
+  resetButtonText: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
 });

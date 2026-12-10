@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   StyleSheet,
@@ -37,11 +37,15 @@ import {
   type PlayerProgress,
 } from '@/lib/playerProgress';
 import { TRIVIA_LOCATIONS } from '@/lib/gameContent';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 
 export default function ProfileScreen() {
+  const router = useRouter();
+  const { account } = useLocalSearchParams<{ account?: string }>();
   const { user, loading: authLoading, loginWithEmail, signUpWithEmail, loginWithGoogle, loginAnonymously, logout, error: authError } = useAuth();
   const { progress, setProgress, ready, cloudConnected } = usePlayerProgress(user?.uid ?? null, authLoading);
   const { playClick, playCorrect } = useSoundEffects();
+  const isGuest = !user || user.isAnonymous;
 
   // Auth modal state
   const [authModalVisible, setAuthModalVisible] = useState(false);
@@ -114,6 +118,21 @@ export default function ProfileScreen() {
       setAuthSubmitting(false);
     }
   };
+
+  const openAuthModal = () => {
+    setLocalAuthError(null);
+    setIsSignUp(!user || user.isAnonymous);
+    setAuthModalVisible(true);
+  };
+
+  useEffect(() => {
+    if (account === '1' && !authLoading) {
+      setLocalAuthError(null);
+      setIsSignUp(!user || user.isAnonymous);
+      setAuthModalVisible(true);
+      router.setParams({ account: undefined });
+    }
+  }, [account, authLoading, router, user?.isAnonymous]);
 
   const handleLogout = () => {
     Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
@@ -227,7 +246,7 @@ export default function ProfileScreen() {
               </View>
             </View>
 
-            {user ? (
+            {user && !user.isAnonymous ? (
               <TouchableOpacity
                 style={styles.logoutBtn}
                 onPress={handleLogout}
@@ -240,11 +259,13 @@ export default function ProfileScreen() {
                 style={styles.loginSmallBtn}
                 onPress={() => {
                   playClick();
-                  setAuthModalVisible(true);
+                  openAuthModal();
                 }}
               >
-                <LogIn size={16} color={COLORS.white} />
-                <Text style={styles.loginSmallBtnText}>Sign In</Text>
+                {user?.isAnonymous
+                  ? <Cloud size={16} color={COLORS.white} />
+                  : <LogIn size={16} color={COLORS.white} />}
+                <Text style={styles.loginSmallBtnText}>{user?.isAnonymous ? 'Save Progress' : 'Sign In'}</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -477,23 +498,25 @@ export default function ProfileScreen() {
         </View>
 
         {/* Account Action Banner */}
-        {!user && (
+        {isGuest && (
           <TouchableOpacity
             style={styles.signInBanner}
             onPress={() => {
               playClick();
-              setAuthModalVisible(true);
+              openAuthModal();
             }}
             activeOpacity={0.88}
           >
             <View style={styles.signInBannerTextWrap}>
-              <Text style={styles.signInBannerTitle}>Save your high scores</Text>
+              <Text style={styles.signInBannerTitle}>
+                {user?.isAnonymous ? 'Keep your progress safe' : 'Save your high scores'}
+              </Text>
               <Text style={styles.signInBannerSub}>
-                Sign in to sync stats to the global leaderboard and challenge friends.
+                Create a free account to sync your progress and challenge friends.
               </Text>
             </View>
             <View style={styles.signInBannerBtn}>
-              <Text style={styles.signInBannerBtnText}>Connect</Text>
+              <Text style={styles.signInBannerBtnText}>Create account</Text>
               <ChevronRight size={16} color={COLORS.white} />
             </View>
           </TouchableOpacity>
@@ -523,7 +546,7 @@ export default function ProfileScreen() {
 
             <Text style={styles.modalSub}>
               {isSignUp
-                ? 'Sign up to track your trivia levels and save your challenge progress.'
+                ? 'Create an account to keep your progress, sync across devices, and challenge friends.'
                 : 'Sign in with your email to restore your cloud progress.'}
             </Text>
 

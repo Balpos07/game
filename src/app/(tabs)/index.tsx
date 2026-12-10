@@ -4,7 +4,7 @@ import {
   Image,
   SafeAreaView,
   ScrollView,
-  StyleSheet,
+  StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -14,10 +14,12 @@ import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestor
 import {
   ArrowUpRight,
   BookOpen,
+  CheckCircle2,
   ChevronRight,
   Clock3,
   Flame,
   Gamepad2,
+  LogIn,
   Play,
   Sparkles,
   Trophy,
@@ -62,6 +64,7 @@ export default function PlayScreen() {
   const dailyGame = useMemo(getDailyGame, []);
   const level = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
   const levelXp = progress.xp % XP_PER_LEVEL;
+  const isRegisteredPlayer = Boolean(user && !user.isAnonymous);
   const recentGame = progress.gameHistory[0];
   const categoryHighlight = Object.entries(progress.categoryStats)
     .sort((left, right) => right[1].gamesPlayed - left[1].gamesPlayed)[0];
@@ -131,28 +134,62 @@ export default function PlayScreen() {
             <Text style={styles.wordmark}>THE UNPACKING</Text>
             <Text style={styles.greeting}>Ready to play{user?.displayName ? `, ${user.displayName}` : ''}?</Text>
           </View>
-          <View style={styles.streakBadge}>
-            <Flame size={17} color={COLORS.orange} fill={COLORS.orangeLight} />
-            <Text style={styles.streakText}>{progress.currentDailyStreak} day{progress.currentDailyStreak === 1 ? '' : 's'}</Text>
+          <View style={styles.headerActions}>
+            <View style={styles.streakBadge}>
+              <Flame size={17} color={COLORS.orange} fill={COLORS.orangeLight} />
+              <Text style={styles.streakText}>{progress.currentDailyStreak} day{progress.currentDailyStreak === 1 ? '' : 's'}</Text>
+            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={isRegisteredPlayer ? 'Open your profile' : 'Sign in or create an account'}
+              style={styles.accountButton}
+              onPress={() => router.push('/(tabs)/profile')}
+            >
+              {isRegisteredPlayer
+                ? <Text style={styles.accountAvatar}>{progress.avatar}</Text>
+                : <LogIn size={17} color={COLORS.primaryDark} />}
+            </TouchableOpacity>
           </View>
         </View>
         {questionBankError && (
           <View accessibilityRole="alert" style={styles.questionWarning}>
-            <Text style={styles.questionWarningText}>{questionBankError}</Text>
+            <View style={styles.warningIcon}>
+              <CheckCircle2 size={17} color={COLORS.greenDark} />
+            </View>
+            <View style={styles.warningCopy}>
+              <Text style={styles.warningTitle}>Your game is ready offline</Text>
+              <Text style={styles.questionWarningText}>{questionBankError}</Text>
+            </View>
           </View>
         )}
 
         <FadeInView>
-          <View style={styles.heroCard}>
+          <View style={[styles.heroCard, { borderColor: dailyGame.categories.includes('bible') || dailyGame.categories.includes('faith') ? '#6652A6' : '#3D5879' }]}>
             <View style={styles.heroTopline}>
               <View style={styles.heroTag}>
-                <Sparkles size={13} color={COLORS.primary} />
+                <Sparkles size={13} color="#F8C96A" />
                 <Text style={styles.heroTagText}>TODAY'S PICK</Text>
               </View>
               <Text style={styles.levelText}>LEVEL {level}</Text>
             </View>
-            <Text style={styles.heroTitle}>Think. Play. Unpack.</Text>
-            <Text style={styles.heroSubtitle}>A few minutes of thoughtful fun for curious minds and meaningful conversations.</Text>
+            <View style={styles.heroFeature}>
+              <View style={styles.heroCopy}>
+                <Text style={styles.heroEyebrow}>A FRESH CHALLENGE</Text>
+                <Text style={styles.heroTitle}>{dailyGame.title}</Text>
+                <Text style={styles.heroSubtitle} numberOfLines={2}>{dailyGame.description}</Text>
+                <View style={styles.heroMeta}>
+                  <Clock3 size={13} color="#C8CBD3" />
+                  <Text style={styles.heroMetaText}>{dailyGame.duration}</Text>
+                  <View style={styles.heroMetaDot} />
+                  <Text style={styles.heroMetaText}>{dailyGame.format.replaceAll('-', ' ')}</Text>
+                </View>
+              </View>
+              <View style={styles.heroArtwork}>
+                <View style={styles.heroArtworkRing} />
+                <Text style={styles.heroEmoji}>{dailyGame.emoji}</Text>
+                <View style={styles.heroArtworkSparkle}><Sparkles size={14} color="#171A24" /></View>
+              </View>
+            </View>
             <View style={styles.levelTrack}>
               <View style={[styles.levelFill, { width: `${Math.min(100, (levelXp / XP_PER_LEVEL) * 100)}%` }]} />
             </View>
@@ -164,30 +201,9 @@ export default function PlayScreen() {
             >
               <Play size={16} color={COLORS.white} fill={COLORS.white} />
               <Text style={styles.primaryButtonText}>Play today’s pick</Text>
+              <ChevronRight size={17} color={COLORS.white} />
             </TouchableOpacity>
           </View>
-        </FadeInView>
-
-        <View style={styles.sectionHeading}>
-          <View>
-            <Text style={styles.sectionTitle}>Daily challenge</Text>
-            <Text style={styles.sectionSubtitle}>A fresh way to play, every day.</Text>
-          </View>
-          <Text style={styles.dailyLabel}>TODAY</Text>
-        </View>
-        <FadeInView delay={60}>
-          <TouchableOpacity
-            accessibilityRole="button"
-            style={styles.dailyCard}
-            onPress={() => playGame(dailyGame.id)}
-          >
-            <View style={styles.dailyIcon}><Text style={styles.dailyEmoji}>{dailyGame.emoji}</Text></View>
-            <View style={styles.dailyCopy}>
-              <Text style={styles.dailyTitle}>{dailyGame.title}</Text>
-              <Text style={styles.dailyDescription} numberOfLines={2}>{dailyGame.description}</Text>
-            </View>
-            <ChevronRight size={19} color={COLORS.grayLight} />
-          </TouchableOpacity>
         </FadeInView>
 
         <View style={styles.sectionHeading}>
@@ -277,9 +293,17 @@ export default function PlayScreen() {
               </View>
             </View>
           )) : (
-            <Text style={styles.leaderboardEmpty}>
-              {leaderboardError ?? 'Play a round to get the leaderboard started.'}
-            </Text>
+            <View style={styles.leaderboardEmptyState}>
+              <View style={styles.leaderboardEmptyIcon}><Trophy size={17} color={COLORS.primaryDark} /></View>
+              <View style={styles.leaderboardEmptyCopy}>
+                <Text style={styles.leaderboardEmptyTitle}>
+                  {leaderboardError ? 'Leaderboard unavailable' : 'Be the first on the board'}
+                </Text>
+                <Text style={styles.leaderboardEmpty}>
+                  {leaderboardError ?? 'Play a round and your score will appear here.'}
+                </Text>
+              </View>
+            </View>
           )}
         </View>
 
@@ -295,34 +319,43 @@ const styles = StyleSheet.create({
   topRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
   brandImage: { width: 52, height: 52, borderRadius: 13 },
   brandCopy: { flex: 1 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   wordmark: { color: COLORS.primaryDark, fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
   greeting: { marginTop: 3, color: COLORS.dark, fontSize: 20, lineHeight: 26, fontWeight: '900' },
   streakBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#FFF5E8', borderWidth: 1, borderColor: '#F8DFBF', borderRadius: 20, paddingHorizontal: 11, paddingVertical: 8 },
   streakText: { color: '#8A4D12', fontSize: 12, fontWeight: '900' },
-  questionWarning: { backgroundColor: COLORS.orangeLight, borderRadius: 12, padding: SPACING.md },
-  questionWarningText: { color: COLORS.dark, fontSize: 10, lineHeight: 15 },
-  heroCard: { backgroundColor: COLORS.dark, borderRadius: 22, padding: 22, shadowColor: '#171A24', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.12, shadowRadius: 18, elevation: 6 },
+  accountButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, borderRadius: 18 },
+  accountAvatar: { fontSize: 19 },
+  questionWarning: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#F0F8F3', borderWidth: 1, borderColor: '#D5EBDD', borderRadius: 14, padding: 12 },
+  warningIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: '#DFF1E5', borderRadius: 10 },
+  warningCopy: { flex: 1, gap: 2 },
+  warningTitle: { color: COLORS.greenDark, fontSize: 12, fontWeight: '900' },
+  questionWarningText: { color: '#476454', fontSize: 11, lineHeight: 16 },
+  heroCard: { overflow: 'hidden', backgroundColor: COLORS.dark, borderWidth: 1, borderRadius: 24, padding: 22, shadowColor: '#171A24', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.16, shadowRadius: 20, elevation: 7 },
   heroTopline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   heroTag: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.white, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 6 },
-  heroTagText: { color: COLORS.primaryDark, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  heroTagText: { color: COLORS.dark, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
   levelText: { color: '#C8CBD3', fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
-  heroTitle: { marginTop: 18, color: COLORS.white, fontSize: 32, lineHeight: 38, fontWeight: '900' },
-  heroSubtitle: { marginTop: 8, maxWidth: 520, color: '#CDD0D8', fontSize: 14, lineHeight: 21 },
+  heroFeature: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 18 },
+  heroCopy: { flex: 1 },
+  heroEyebrow: { color: '#F8C96A', fontSize: 9, fontWeight: '900', letterSpacing: 1 },
+  heroTitle: { marginTop: 6, color: COLORS.white, fontSize: 28, lineHeight: 34, fontWeight: '900' },
+  heroSubtitle: { marginTop: 6, maxWidth: 430, color: '#CDD0D8', fontSize: 13, lineHeight: 19 },
+  heroMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 11 },
+  heroMetaText: { color: '#C8CBD3', fontSize: 10, fontWeight: '700', textTransform: 'capitalize' },
+  heroMetaDot: { width: 3, height: 3, borderRadius: 2, backgroundColor: '#747A88', marginHorizontal: 2 },
+  heroArtwork: { width: 92, height: 92, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8C96A', borderRadius: 28, transform: [{ rotate: '4deg' }] },
+  heroArtworkRing: { position: 'absolute', width: 68, height: 68, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(23,26,36,0.12)' },
+  heroEmoji: { fontSize: 45, transform: [{ rotate: '-4deg' }] },
+  heroArtworkSparkle: { position: 'absolute', top: -5, right: -5, width: 26, height: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.white, borderRadius: 13 },
   levelTrack: { height: 7, marginTop: 18, backgroundColor: '#343844', borderRadius: 7, overflow: 'hidden' },
   levelFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 7 },
   levelProgress: { marginTop: 7, color: '#C8CBD3', fontSize: 11, fontWeight: '700' },
-  primaryButton: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 18, backgroundColor: COLORS.primary, borderRadius: 12 },
+  primaryButton: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 16, backgroundColor: COLORS.primary, borderRadius: 13 },
   primaryButtonText: { color: COLORS.white, fontSize: 13, fontWeight: '900' },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
   sectionTitle: { color: COLORS.dark, fontSize: 19, lineHeight: 24, fontWeight: '900' },
   sectionSubtitle: { marginTop: 3, color: COLORS.gray, fontSize: 12, lineHeight: 17 },
-  dailyLabel: { color: COLORS.greenDark, backgroundColor: COLORS.greenLight, overflow: 'hidden', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
-  dailyCard: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, padding: 14, ...SHADOWS.sm },
-  dailyIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 14 },
-  dailyEmoji: { fontSize: 25 },
-  dailyCopy: { flex: 1, gap: 4 },
-  dailyTitle: { color: COLORS.dark, fontSize: 15, lineHeight: 20, fontWeight: '900' },
-  dailyDescription: { color: COLORS.gray, fontSize: 12, lineHeight: 17 },
   seeAll: { color: COLORS.blueDark, fontSize: 11, fontWeight: '900' },
   gameList: { gap: SPACING.sm },
   gameRow: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, padding: 14 },
@@ -353,7 +386,11 @@ const styles = StyleSheet.create({
   leaderName: { flex: 1, color: COLORS.dark, fontSize: 11, fontWeight: '800' },
   leaderScoreWrap: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   leaderScore: { color: COLORS.dark, fontSize: 11, fontWeight: '900' },
-  leaderboardEmpty: { color: COLORS.gray, fontSize: 10, lineHeight: 15, textAlign: 'center' },
+  leaderboardEmptyState: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 2 },
+  leaderboardEmptyIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 12 },
+  leaderboardEmptyCopy: { flex: 1, gap: 2 },
+  leaderboardEmptyTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
+  leaderboardEmpty: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
   footer: { alignItems: 'center', paddingTop: SPACING.md },
   footerText: { color: COLORS.grayLight, fontSize: 8, fontWeight: '900', letterSpacing: 1.5 },
 });

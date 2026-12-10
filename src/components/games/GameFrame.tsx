@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { Text } from '@/components/AppText';
-import { ArrowLeft, Share2 } from 'lucide-react-native';
+import { ArrowLeft, Share2, Swords } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { COLORS, SPACING } from '@/constants/theme';
@@ -179,6 +179,14 @@ export function GameSummary({
     }
   };
 
+  const openFriendChallenge = () => {
+    if (!user || user.isAnonymous) {
+      router.push({ pathname: '/(tabs)/profile', params: { account: '1' } });
+      return;
+    }
+    router.push({ pathname: '/(tabs)/compete', params: { tab: 'challenge' } });
+  };
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.summaryContent}>
@@ -206,6 +214,12 @@ export function GameSummary({
             submissionError={challengeScoreSync?.status === 'error'}
           />
         )}
+        <TouchableOpacity accessibilityRole="button" style={styles.challengeButton} onPress={openFriendChallenge}>
+          <Swords size={17} color={COLORS.white} />
+          <Text style={styles.challengeButtonText}>
+            {user && !user.isAnonymous ? 'Challenge a friend' : 'Create an account to challenge friends'}
+          </Text>
+        </TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" style={styles.shareButton} onPress={shareScore}>
           <Share2 size={16} color={COLORS.blueDark} />
           <Text style={styles.shareText}>{challengeId ? 'Share challenge result' : 'Share your score'}</Text>
@@ -315,6 +329,17 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.blueLight,
     borderRadius: 13,
   },
+  challengeButton: {
+    width: '100%',
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+    backgroundColor: COLORS.primary,
+    borderRadius: 14,
+  },
+  challengeButtonText: { color: COLORS.white, fontSize: 13, fontWeight: '900' },
   shareText: { color: COLORS.blueDark, fontSize: 12, fontWeight: '900' },
   replayButton: {
     width: '100%',

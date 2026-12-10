@@ -25,6 +25,7 @@ import {
   Award,
   Sparkles,
   Share2,
+  Swords,
 } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { useQuizStore } from '@/store/useQuizStore';
@@ -293,6 +294,15 @@ export default function QuizScreen() {
     }
   };
 
+  const openFriendChallenge = () => {
+    resetQuiz();
+    if (!user || user.isAnonymous) {
+      router.replace({ pathname: '/(tabs)/profile', params: { account: '1' } });
+      return;
+    }
+    router.replace({ pathname: '/(tabs)/compete', params: { tab: 'challenge' } });
+  };
+
   const handleShareScore = async () => {
     playClick();
     try {
@@ -412,14 +422,13 @@ export default function QuizScreen() {
 
             <TouchableOpacity
               style={styles.secondaryActionBtn}
-              onPress={() => {
-                resetQuiz();
-                router.replace('/(tabs)/compete');
-              }}
+              onPress={openFriendChallenge}
               activeOpacity={0.85}
             >
-              <Trophy size={18} color={COLORS.dark} />
-              <Text style={styles.secondaryActionBtnText}>View Leaderboard</Text>
+              <Swords size={18} color={COLORS.primaryDark} />
+              <Text style={styles.secondaryActionBtnText}>
+                {user && !user.isAnonymous ? 'Challenge a Friend' : 'Sign in to challenge friends'}
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.shareBtn} onPress={handleShareScore} activeOpacity={0.85}>
@@ -798,13 +807,13 @@ const styles = StyleSheet.create({
     color: COLORS.dark,
   },
   questionCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    padding: SPACING.lg,
+    backgroundColor: COLORS.dark,
+    borderRadius: 22,
+    padding: SPACING.xl,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: '#343A48',
     marginBottom: SPACING.md,
-    ...SHADOWS.sm,
+    ...SHADOWS.md,
   },
   metaRow: {
     flexDirection: 'row',
@@ -813,7 +822,7 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   categoryPill: {
-    backgroundColor: '#F1F5F9',
+    backgroundColor: '#343A48',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
@@ -821,7 +830,7 @@ const styles = StyleSheet.create({
   categoryPillText: {
     fontSize: 10,
     fontWeight: '700',
-    color: COLORS.gray,
+    color: '#E4E6EB',
     textTransform: 'uppercase',
   },
   diffPill: {
@@ -834,10 +843,10 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   questionText: {
-    fontSize: 18,
+    fontSize: 21,
     fontWeight: '800',
-    color: COLORS.dark,
-    lineHeight: 25,
+    color: COLORS.white,
+    lineHeight: 30,
     letterSpacing: -0.2,
   },
   codeSnippetBox: {
@@ -862,7 +871,8 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
     borderRadius: 16,
     borderWidth: 1.5,
-    borderColor: COLORS.border,
+    borderColor: '#DFE3EA',
+    minHeight: 62,
     ...SHADOWS.sm,
   },
   optionLabelBox: {

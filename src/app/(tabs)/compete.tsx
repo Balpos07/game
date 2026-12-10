@@ -17,7 +17,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
 import { useQuizStore } from '@/store/useQuizStore';
 import { useQuestionBank } from '@/hooks/useQuestionBank';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { GAME_CATALOG } from '@/data/games';
 import { BIBLE_LETTER_PROMPTS } from '@/data/bible-az';
 import { BIBLE_BLUFF_PROMPTS } from '@/data/bible-or-bluff';
@@ -69,12 +69,15 @@ function chooseChallengeItems(gameId: ChallengeGameId, questionBank: { id: strin
 
 export default function CompeteScreen() {
   const router = useRouter();
+  const { tab } = useLocalSearchParams<{ tab?: string }>();
   const { user } = useAuth();
   const { playClick, playStreak } = useSoundEffects();
   const { startQuiz, setCompetition } = useQuizStore();
   const { questions: questionBank } = useQuestionBank();
 
-  const [activeTab, setActiveTab] = useState<'leaderboard' | 'challenge'>('leaderboard');
+  const [activeTab, setActiveTab] = useState<'leaderboard' | 'challenge'>(
+    tab === 'challenge' ? 'challenge' : 'leaderboard',
+  );
   const [period, setPeriod] = useState<Period>('today');
   const [scores, setScores] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -89,6 +92,13 @@ export default function CompeteScreen() {
     .map(id => GAME_CATALOG.find(game => game.id === id))
     .filter((game): game is (typeof GAME_CATALOG)[number] => Boolean(game));
   const selectedGame = GAME_CATALOG.find(game => game.id === selectedGameId);
+  const requiresAccount = !user || user.isAnonymous;
+  const openAccount = () => router.push({ pathname: '/(tabs)/profile', params: { account: '1' } });
+
+  useEffect(() => {
+    if (tab === 'challenge') setActiveTab('challenge');
+    if (tab === 'leaderboard') setActiveTab('leaderboard');
+  }, [tab]);
 
   useEffect(() => {
     const db = getFirebaseDb();
@@ -132,8 +142,8 @@ export default function CompeteScreen() {
   const restScores = filteredScores.slice(3, 25);
 
   const handleCreateChallenge = async () => {
-    if (!user || user.isAnonymous) {
-      setChallengeError('Sign in with email or Google to create a friend challenge.');
+    if (requiresAccount) {
+      openAccount();
       return;
     }
     try {
@@ -190,8 +200,8 @@ export default function CompeteScreen() {
 
   const handleJoinChallenge = async () => {
     if (!joinCode.trim()) return;
-    if (!user || user.isAnonymous) {
-      setChallengeError('Sign in with email or Google to join friend challenges.');
+    if (requiresAccount) {
+      openAccount();
       return;
     }
     try {
@@ -382,6 +392,18 @@ export default function CompeteScreen() {
         ) : (
           /* Friend Challenge Tab */
           <View style={styles.challengeContainer}>
+            {requiresAccount && (
+              <View style={styles.accountGate}>
+                <View style={styles.accountGateIcon}><Users size={18} color={COLORS.primaryDark} /></View>
+                <View style={styles.accountGateCopy}>
+                  <Text style={styles.accountGateTitle}>Create an account to challenge friends</Text>
+                  <Text style={styles.accountGateText}>Your local progress will be kept when you create your account.</Text>
+                </View>
+                <TouchableOpacity accessibilityRole="button" style={styles.accountGateButton} onPress={openAccount}>
+                  <Text style={styles.accountGateButtonText}>Continue</Text>
+                </TouchableOpacity>
+              </View>
+            )}
             {/* Create Challenge */}
             <View style={styles.card}>
               <View style={styles.cardHeader}>
@@ -399,6 +421,9 @@ export default function CompeteScreen() {
                   </Text>
                   <Text style={styles.codeLabel}>YOUR CHALLENGE CODE</Text>
                   <Text selectable style={styles.codeText}>{createdChallenge.code}</Text>
+                  <Text style={styles.codeHint}>
+                    Share this code with a friend. They can enter it under Join a Friend Challenge. Valid until {new Date(createdChallenge.expiresAt).toLocaleDateString()}.
+                  </Text>
                   <TouchableOpacity
                     style={styles.shareCodeBtn}
                     onPress={() => handleShareChallenge(createdChallenge.code)}
@@ -758,6 +783,22 @@ const styles = StyleSheet.create({
   challengeContainer: {
     gap: SPACING.lg,
   },
+  accountGate: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    backgroundColor: COLORS.primaryLight,
+    borderWidth: 1,
+    borderColor: '#F1C4C7',
+    borderRadius: 16,
+    padding: SPACING.md,
+  },
+  accountGateIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.white, borderRadius: 12 },
+  accountGateCopy: { flex: 1, gap: 2 },
+  accountGateTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
+  accountGateText: { color: COLORS.gray, fontSize: 10, lineHeight: 14 },
+  accountGateButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 10, backgroundColor: COLORS.primary, borderRadius: 11 },
+  accountGateButtonText: { color: COLORS.white, fontSize: 10, fontWeight: '900' },
   card: {
     backgroundColor: COLORS.surface,
     borderRadius: 20,
@@ -832,11 +873,13 @@ const styles = StyleSheet.create({
   },
   createdGameTitle: { color: COLORS.dark, fontSize: 14, fontWeight: '900' },
   codeText: {
-    fontSize: 28,
+    fontSize: 20,
     fontWeight: '900',
     color: COLORS.dark,
-    letterSpacing: 4,
+    letterSpacing: 2,
+    textAlign: 'center',
   },
+  codeHint: { color: COLORS.gray, fontSize: 11, lineHeight: 16, textAlign: 'center' },
   shareCodeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
