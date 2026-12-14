@@ -15,6 +15,7 @@ export function usePlayerProgress(uid: string | null, authLoading: boolean) {
   const [progressOwner, setProgressOwner] = useState<string | null>(null);
   const [localReady, setLocalReady] = useState(false);
   const [cloudSync, setCloudSync] = useState<CloudSync>({ uid: null, status: 'loading', error: null });
+  const [retryCount, setRetryCount] = useState(0);
   const cloudWriteQueue = useRef<Promise<void>>(Promise.resolve());
   const activeUid = useRef<string | null>(uid);
 
@@ -112,7 +113,7 @@ export function usePlayerProgress(uid: string | null, authLoading: boolean) {
     return () => {
       cancelled = true;
     };
-  }, [uid, authLoading, localReady]);
+  }, [uid, authLoading, localReady, retryCount]);
 
   useEffect(() => {
     if (!localReady || progressOwner !== uid) return;
@@ -162,5 +163,9 @@ export function usePlayerProgress(uid: string | null, authLoading: boolean) {
     ready,
     error: cloudSync.error,
     cloudConnected: Boolean(uid && cloudSync.uid === uid && cloudSync.status === 'ready'),
+    retrySync: () => {
+      setCloudSync(current => ({ uid, status: 'loading', error: null }));
+      setRetryCount(current => current + 1);
+    },
   };
 }

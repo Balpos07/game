@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { Text } from '@/components/AppText';
-import { ArrowLeft, RotateCcw, Share2, Swords } from 'lucide-react-native';
+import { ArrowLeft, RotateCcw, Share2, Swords, Trophy } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { COLORS, SPACING } from '@/constants/theme';
@@ -45,6 +45,7 @@ export function GameFrame({ title, subtitle, current, total, score, children }: 
           <Text style={styles.topSubtitle}>{subtitle}</Text>
         </View>
         <View style={styles.scoreBadge} accessibilityLabel={`Score ${score.toLocaleString()}`}>
+          <Text style={styles.scoreBadgeLabel}>SCORE</Text>
           <Text style={styles.scoreBadgeText}>{score}</Text>
         </View>
       </View>
@@ -139,7 +140,12 @@ export function ChallengeResultsPanel({
         </Text>
       )}
       {loading ? (
-        <ActivityIndicator color={COLORS.primaryDark} />
+        <View style={styles.challengeLoading}>
+          <ActivityIndicator size="small" color={COLORS.primaryDark} />
+          <Text style={styles.challengeStatus}>Loading challenge scores…</Text>
+        </View>
+      ) : error ? (
+        <Text accessibilityRole="alert" style={styles.challengeError}>{error}</Text>
       ) : scores.length > 0 ? scores.map((entry, index) => (
         <View key={entry.uid} style={styles.challengeScoreRow}>
           <Text style={styles.challengeRank}>#{index + 1}</Text>
@@ -151,7 +157,6 @@ export function ChallengeResultsPanel({
       )) : (
         <Text style={styles.challengeStatus}>No scores yet—your friend’s result will appear here.</Text>
       )}
-      {error && <Text accessibilityRole="alert" style={styles.challengeError}>{error}</Text>}
     </View>
   );
 }
@@ -196,7 +201,7 @@ export function GameSummary({
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.summaryContent}>
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.summaryMark}>
-          <Text style={styles.summaryEmoji}>✨</Text>
+          <Trophy size={32} color={COLORS.primaryDark} />
         </View>
         <Text accessibilityRole="header" style={styles.summaryTitle}>{title}</Text>
         <Text style={styles.summaryMessage}>{message}</Text>
@@ -209,8 +214,14 @@ export function GameSummary({
         )}
         {isCompletedRound && correct !== undefined && total !== undefined && total > 0 && (
           <View style={styles.summaryStats}>
-            <Text style={styles.summaryStat}>{correct} / {total} correct</Text>
-            <Text style={styles.summaryStat}>{Math.round((correct / total) * 100)}% accuracy</Text>
+            <View style={styles.summaryStatCard}>
+              <Text style={styles.summaryStatValue}>{correct} / {total}</Text>
+              <Text style={styles.summaryStatLabel}>Correct</Text>
+            </View>
+            <View style={styles.summaryStatCard}>
+              <Text style={styles.summaryStatValue}>{Math.round((correct / total) * 100)}%</Text>
+              <Text style={styles.summaryStatLabel}>Accuracy</Text>
+            </View>
           </View>
         )}
         {challengeId && (
@@ -284,40 +295,50 @@ const styles = StyleSheet.create({
   topTitle: { fontSize: 18, fontWeight: '900', color: COLORS.dark },
   topSubtitle: { marginTop: 2, fontSize: 11, color: COLORS.gray },
   scoreBadge: {
-    minWidth: 40,
-    height: 34,
+    minWidth: 56,
+    minHeight: 40,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.primaryLight,
     borderRadius: 12,
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
   },
+  scoreBadgeLabel: { color: COLORS.primaryDark, fontSize: 8, fontWeight: '900', letterSpacing: 0.6 },
   scoreBadgeText: { fontSize: 13, fontWeight: '900', color: COLORS.dark },
-  progressWrap: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: SPACING.lg, paddingTop: SPACING.md, gap: 7 },
+  progressWrap: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    gap: 8,
+  },
   progressRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  progressText: { fontSize: 9, fontWeight: '900', letterSpacing: 0.6, color: COLORS.gray },
-  progressTrack: { height: 6, backgroundColor: COLORS.border, borderRadius: 6, overflow: 'hidden' },
-  progressFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 6 },
+  progressText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.6, color: COLORS.gray },
+  progressTrack: { height: 8, backgroundColor: COLORS.border, borderRadius: 8, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 8 },
   content: { width: '100%', maxWidth: 760, alignSelf: 'center', flexGrow: 1, padding: SPACING.lg, gap: SPACING.lg },
-  summaryContent: { width: '100%', maxWidth: 760, alignSelf: 'center', flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: SPACING.xl, gap: SPACING.md },
+  summaryContent: { width: '100%', maxWidth: 760, alignSelf: 'center', flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: SPACING.xl, paddingVertical: 32, gap: SPACING.md },
   summaryMark: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 24 },
-  summaryEmoji: { fontSize: 32 },
-  summaryTitle: { color: COLORS.dark, fontSize: 24, fontWeight: '900', textAlign: 'center' },
-  summaryMessage: { color: COLORS.gray, fontSize: 13, textAlign: 'center', lineHeight: 19 },
+  summaryTitle: { color: COLORS.dark, fontSize: 25, fontWeight: '900', textAlign: 'center', letterSpacing: -0.3 },
+  summaryMessage: { maxWidth: 480, color: COLORS.gray, fontSize: 13, textAlign: 'center', lineHeight: 20 },
   summaryCard: {
     width: '100%',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 20,
-    padding: SPACING.xl,
+    borderWidth: 1.5,
+    borderColor: '#F0D8DA',
+    borderRadius: 22,
+    padding: 22,
   },
   summaryLabel: { color: COLORS.gray, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
-  summaryScore: { color: COLORS.dark, fontSize: 42, fontWeight: '900', marginTop: 4 },
+  summaryScore: { color: COLORS.dark, fontSize: 44, fontWeight: '900', marginTop: 4, letterSpacing: -1 },
   summaryXp: { color: COLORS.primaryDark, fontSize: 13, fontWeight: '900', marginTop: 4 },
-  summaryStats: { width: '100%', flexDirection: 'row', justifyContent: 'space-around' },
-  summaryStat: { color: COLORS.dark, fontSize: 12, fontWeight: '800' },
+  summaryStats: { width: '100%', flexDirection: 'row', gap: SPACING.sm },
+  summaryStatCard: { flex: 1, alignItems: 'center', gap: 2, backgroundColor: COLORS.surface, borderRadius: 15, paddingVertical: 13, borderWidth: 1, borderColor: COLORS.border },
+  summaryStatValue: { color: COLORS.dark, fontSize: 16, fontWeight: '900' },
+  summaryStatLabel: { color: COLORS.gray, fontSize: 10, fontWeight: '700' },
   challengeCard: {
     width: '100%',
     gap: SPACING.sm,
@@ -328,13 +349,14 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
   },
   challengeTitle: { color: COLORS.dark, fontSize: 13, fontWeight: '900' },
-  challengeCode: { color: COLORS.blueDark, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
-  challengeStatus: { color: COLORS.gray, fontSize: 10, lineHeight: 15 },
-  challengeError: { color: COLORS.redDark, fontSize: 10, lineHeight: 15 },
-  challengeScoreRow: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
-  challengeRank: { width: 25, color: COLORS.gray, fontSize: 10, fontWeight: '900' },
-  challengePlayer: { flex: 1, color: COLORS.dark, fontSize: 11, fontWeight: '800' },
-  challengeScore: { color: COLORS.dark, fontSize: 11, fontWeight: '900' },
+  challengeCode: { color: COLORS.blueDark, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
+  challengeStatus: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
+  challengeError: { color: COLORS.redDark, fontSize: 11, lineHeight: 16 },
+  challengeLoading: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
+  challengeScoreRow: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
+  challengeRank: { width: 28, color: COLORS.gray, fontSize: 11, fontWeight: '900' },
+  challengePlayer: { flex: 1, color: COLORS.dark, fontSize: 12, fontWeight: '800' },
+  challengeScore: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
   shareButton: {
     width: '100%',
     minHeight: 48,

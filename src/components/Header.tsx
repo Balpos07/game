@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Text } from '@/components/AppText';
-import { Flame, Sparkles } from 'lucide-react-native';
+import { Flame } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { useRouter } from 'expo-router';
 

@@ -9,9 +9,9 @@ import {
   SafeAreaView,
 } from 'react-native';
 import { Text, TextInput } from '@/components/AppText';
-import { Trophy, Users, Swords, Share2, Sparkles, AlertCircle, Check } from 'lucide-react-native';
+import { Trophy, Users, Swords, Share2, AlertCircle, Check } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
-import { collection, onSnapshot, query, orderBy, limit } from 'firebase/firestore';
+import { collection, onSnapshot } from 'firebase/firestore';
 import { getFirebaseDb } from '@/lib/firebase';
 import { useAuth } from '@/hooks/useAuth';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
@@ -81,6 +81,8 @@ export default function CompeteScreen() {
   const [period, setPeriod] = useState<Period>('today');
   const [scores, setScores] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+  const [leaderboardRetry, setLeaderboardRetry] = useState(0);
 
   // Challenge states
   const [joinCode, setJoinCode] = useState('');
@@ -102,8 +104,11 @@ export default function CompeteScreen() {
   }, [tab]);
 
   useEffect(() => {
+    setLoading(true);
+    setLeaderboardError(null);
     const db = getFirebaseDb();
     if (!db) {
+      setLeaderboardError('The leaderboard is not available right now.');
       setLoading(false);
       return;
     }
@@ -120,12 +125,13 @@ export default function CompeteScreen() {
       },
       error => {
         console.warn('Leaderboard error:', error);
+        setLeaderboardError('Could not load leaderboard scores. Check your connection and try again.');
         setLoading(false);
       }
     );
 
     return () => unsub();
-  }, []);
+  }, [leaderboardRetry]);
 
   const periodStart = (() => {
     const now = new Date();
@@ -249,7 +255,16 @@ export default function CompeteScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Competition &amp; Ranks</Text>
+        <View style={styles.headerIntro}>
+          <View style={styles.headerBadge}>
+            <Trophy size={21} color={COLORS.primaryDark} />
+          </View>
+          <View style={styles.headerCopy}>
+            <Text style={styles.headerEyebrow}>PLAY TOGETHER</Text>
+            <Text style={styles.headerTitle}>Competition &amp; Ranks</Text>
+            <Text style={styles.headerSubtitle}>Climb the board or challenge a friend.</Text>
+          </View>
+        </View>
         <View style={styles.tabSwitcher}>
           <TouchableOpacity
             accessibilityRole="button"
@@ -290,7 +305,18 @@ export default function CompeteScreen() {
       >
         {activeTab === 'leaderboard' ? (
           <>
-            {/* Period Selector */}
+            <View style={styles.periodHeader}>
+              <View>
+                <Text style={styles.periodEyebrow}>RANKINGS</Text>
+                <Text style={styles.periodTitle}>Top players</Text>
+              </View>
+              <View style={[styles.liveBadge, leaderboardError && styles.liveBadgeOffline]}>
+                <View style={[styles.liveDot, leaderboardError && styles.liveDotOffline]} />
+                <Text style={[styles.liveBadgeText, leaderboardError && styles.liveBadgeTextOffline]}>
+                  {leaderboardError ? 'Offline' : 'Live board'}
+                </Text>
+              </View>
+            </View>
             <View style={styles.periodRow}>
               {(['today', 'week', 'month', 'all'] as const).map(p => (
                 <TouchableOpacity
@@ -316,6 +342,19 @@ export default function CompeteScreen() {
                 <ActivityIndicator size="large" color={COLORS.primaryDark} />
                 <Text style={styles.loadingText}>Loading top trivia players...</Text>
               </View>
+            ) : leaderboardError ? (
+              <View accessibilityRole="alert" style={styles.emptyCard}>
+                <AlertCircle size={28} color={COLORS.red} />
+                <Text style={styles.emptyTitle}>Leaderboard unavailable</Text>
+                <Text style={styles.emptySubtitle}>{leaderboardError}</Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.playNowBtn}
+                  onPress={() => setLeaderboardRetry(count => count + 1)}
+                >
+                  <Text style={styles.playNowBtnText}>Try Again</Text>
+                </TouchableOpacity>
+              </View>
             ) : filteredScores.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyEmoji}>🏆</Text>
@@ -330,8 +369,17 @@ export default function CompeteScreen() {
               </View>
             ) : (
               <>
-                {/* Podium Top 3 */}
-                <View style={styles.podiumContainer}>
+                <View style={styles.podiumCard}>
+                  <View style={styles.podiumHeader}>
+                    <View>
+                      <Text style={styles.podiumEyebrow}>THE FRONT RUNNERS</Text>
+                      <Text style={styles.podiumTitle}>Top three</Text>
+                    </View>
+                    <View style={styles.podiumHeaderIcon}>
+                      <Trophy size={17} color={COLORS.primaryDark} />
+                    </View>
+                  </View>
+                  <View style={styles.podiumContainer}>
                   {/* 2nd Place */}
                   {topThree[1] && (
                     <View style={[styles.podiumColumn, styles.podiumSecond]}>
@@ -382,6 +430,7 @@ export default function CompeteScreen() {
                       </View>
                     </View>
                   )}
+                  </View>
                 </View>
 
                 {/* Remaining List */}
@@ -515,7 +564,7 @@ export default function CompeteScreen() {
                       </>
                     ) : (
                       <>
-                        <Sparkles size={16} color="#FFFFFF" />
+                        <Swords size={16} color="#FFFFFF" />
                         <Text style={styles.createBtnText}>Generate Challenge Code</Text>
                       </>
                     )}
@@ -593,23 +642,53 @@ const styles = StyleSheet.create({
     maxWidth: 760,
     alignSelf: 'center',
     paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 12,
+    paddingTop: 20,
+    paddingBottom: 14,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
-    gap: SPACING.sm,
+    gap: SPACING.md,
+  },
+  headerIntro: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+  },
+  headerBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primaryLight,
+    borderWidth: 1,
+    borderColor: '#F3D0D3',
+  },
+  headerCopy: {
+    flex: 1,
+    gap: 1,
+  },
+  headerEyebrow: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.1,
+    color: COLORS.primaryDark,
   },
   headerTitle: {
-    fontSize: 24,
-    lineHeight: 30,
+    fontSize: 22,
+    lineHeight: 27,
     fontWeight: '900',
     color: COLORS.dark,
   },
+  headerSubtitle: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.gray,
+  },
   tabSwitcher: {
     flexDirection: 'row',
-    backgroundColor: COLORS.background,
-    borderRadius: 14,
+    backgroundColor: '#F0F1F4',
+    borderRadius: 15,
     padding: 3,
     gap: 4,
   },
@@ -625,6 +704,8 @@ const styles = StyleSheet.create({
   },
   tabButtonActive: {
     backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
     ...SHADOWS.sm,
   },
   tabButtonText: {
@@ -644,9 +725,57 @@ const styles = StyleSheet.create({
     maxWidth: 760,
     alignSelf: 'center',
     paddingHorizontal: 20,
-    paddingTop: 18,
+    paddingTop: 20,
     paddingBottom: 40,
-    gap: 16,
+    gap: 18,
+  },
+  periodHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+  },
+  periodEyebrow: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1,
+    color: COLORS.gray,
+  },
+  periodTitle: {
+    marginTop: 2,
+    fontSize: 19,
+    lineHeight: 24,
+    fontWeight: '900',
+    color: COLORS.dark,
+  },
+  liveBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: COLORS.greenLight,
+  },
+  liveBadgeOffline: {
+    backgroundColor: COLORS.redLight,
+  },
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: COLORS.green,
+  },
+  liveDotOffline: {
+    backgroundColor: COLORS.red,
+  },
+  liveBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: COLORS.greenDark,
+  },
+  liveBadgeTextOffline: {
+    color: COLORS.redDark,
   },
   periodRow: {
     flexDirection: 'row',
@@ -724,15 +853,55 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'center',
     gap: SPACING.sm,
+    paddingTop: SPACING.md,
+  },
+  podiumCard: {
+    padding: SPACING.md,
     paddingTop: SPACING.lg,
-    marginBottom: SPACING.sm,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 22,
+    ...SHADOWS.sm,
+  },
+  podiumHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 2,
+  },
+  podiumEyebrow: {
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1,
+    color: COLORS.primaryDark,
+  },
+  podiumTitle: {
+    marginTop: 2,
+    fontSize: 16,
+    fontWeight: '900',
+    color: COLORS.dark,
+  },
+  podiumHeaderIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primaryLight,
   },
   podiumColumn: {
     flex: 1,
     alignItems: 'center',
+    paddingTop: 7,
   },
   podiumFirst: {
     zIndex: 2,
+    backgroundColor: COLORS.primaryLight,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#F3D0D3',
+    paddingHorizontal: 4,
   },
   podiumSecond: {
     zIndex: 1,
@@ -847,10 +1016,10 @@ const styles = StyleSheet.create({
   },
   accountGateIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.white, borderRadius: 12 },
   accountGateCopy: { flex: 1, gap: 2 },
-  accountGateTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
-  accountGateText: { color: COLORS.gray, fontSize: 10, lineHeight: 14 },
-  accountGateButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: COLORS.primary, borderRadius: 11 },
-  accountGateButtonText: { color: COLORS.white, fontSize: 10, fontWeight: '900' },
+  accountGateTitle: { color: COLORS.dark, fontSize: 13, fontWeight: '900' },
+  accountGateText: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
+  accountGateButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, backgroundColor: COLORS.primary, borderRadius: 11 },
+  accountGateButtonText: { color: COLORS.white, fontSize: 11, fontWeight: '900' },
   card: {
     backgroundColor: COLORS.surface,
     borderRadius: 20,
@@ -875,11 +1044,11 @@ const styles = StyleSheet.create({
     color: COLORS.gray,
     lineHeight: 18,
   },
-  selectorLabel: { color: COLORS.dark, fontSize: 12, fontWeight: '800' },
-  challengeGamesRow: { gap: SPACING.sm, paddingVertical: 2 },
+  selectorLabel: { color: COLORS.dark, fontSize: 13, fontWeight: '800' },
+  challengeGamesRow: { gap: SPACING.sm, paddingVertical: 4 },
   gameChoice: {
-    width: 112,
-    minHeight: 76,
+    width: 124,
+    minHeight: 84,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
@@ -890,10 +1059,10 @@ const styles = StyleSheet.create({
     padding: SPACING.sm,
   },
   gameChoiceSelected: { backgroundColor: COLORS.primaryLight, borderColor: COLORS.primaryDark },
-  gameChoiceEmoji: { fontSize: 19 },
-  gameChoiceText: { color: COLORS.dark, fontSize: 9, lineHeight: 12, fontWeight: '800', textAlign: 'center' },
+  gameChoiceEmoji: { fontSize: 21 },
+  gameChoiceText: { color: COLORS.dark, fontSize: 11, lineHeight: 14, fontWeight: '800', textAlign: 'center' },
   gameChoiceTextSelected: { color: COLORS.primaryDark },
-  selectedGameDesc: { color: COLORS.gray, fontSize: 10, lineHeight: 15 },
+  selectedGameDesc: { color: COLORS.gray, fontSize: 12, lineHeight: 17 },
   createBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -969,8 +1138,8 @@ const styles = StyleSheet.create({
     color: COLORS.dark,
   },
   codeInputMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm },
-  codeInputHint: { flex: 1, color: COLORS.gray, fontSize: 11, lineHeight: 16 },
-  codeInputCount: { color: COLORS.gray, fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  codeInputHint: { flex: 1, color: COLORS.gray, fontSize: 12, lineHeight: 17 },
+  codeInputCount: { color: COLORS.gray, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
   disabledAction: { opacity: 0.55 },
   joinLoading: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.sm },
   joinBtn: {

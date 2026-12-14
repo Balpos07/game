@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { Text } from '@/components/AppText';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, CheckCircle2, ChevronRight, RotateCcw, Sparkles, XCircle } from 'lucide-react-native';
+import { ArrowLeft, CheckCircle2, ChevronRight, RotateCcw, Trophy, XCircle } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { GameSummary } from '@/components/games/GameFrame';
 import { useGameProgress } from '@/hooks/useGameProgress';
@@ -199,7 +199,7 @@ export default function IsItBiblicalScreen() {
           <Text style={styles.topSubtitle}>Check the text. Consider the context.</Text>
         </View>
         <View style={styles.scoreBadge}>
-          <Sparkles size={14} color={COLORS.primaryDark} />
+          <Trophy size={14} color={COLORS.primaryDark} />
           <Text style={styles.scoreBadgeText}>{score}</Text>
         </View>
       </View>
@@ -207,7 +207,7 @@ export default function IsItBiblicalScreen() {
       {finished ? (
         <ScrollView contentContainerStyle={styles.finishedContent}>
           <View style={styles.finishIcon}>
-            <Sparkles size={34} color={COLORS.primaryDark} />
+            <Trophy size={34} color={COLORS.primaryDark} />
           </View>
           <Text style={styles.finishTitle}>Round complete!</Text>
           <Text style={styles.finishSubtitle}>You classified {correctCount} of {statements.length} statements correctly.</Text>

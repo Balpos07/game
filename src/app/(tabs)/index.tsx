@@ -21,7 +21,7 @@ import {
   Gamepad2,
   LogIn,
   Play,
-  Sparkles,
+  RefreshCw,
   Swords,
   Trophy,
   X,
@@ -54,6 +54,15 @@ function formatRelativeDate(timestamp: number) {
   return `${days} days ago`;
 }
 
+function formatCategoryLabel(category: string) {
+  return category
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[-_]/g, ' ')
+    .split(' ')
+    .map(word => word ? `${word.charAt(0).toUpperCase()}${word.slice(1)}` : word)
+    .join(' ');
+}
+
 export default function PlayScreen() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
@@ -64,6 +73,7 @@ export default function PlayScreen() {
   const [leaders, setLeaders] = useState<LeaderboardPreview[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(true);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+  const [leaderboardRetryKey, setLeaderboardRetryKey] = useState(0);
   const [showFirstPlayGuide, setShowFirstPlayGuide] = useState(false);
 
   const dailyGame = useMemo(getDailyGame, []);
@@ -83,6 +93,12 @@ export default function PlayScreen() {
       active = false;
     };
   }, []);
+
+  const retryLeaderboard = () => {
+    setLeaderboardLoading(true);
+    setLeaderboardError(null);
+    setLeaderboardRetryKey(key => key + 1);
+  };
 
   useEffect(() => {
     const db = getFirebaseDb();
@@ -116,7 +132,7 @@ export default function PlayScreen() {
         setLeaderboardLoading(false);
       },
     );
-  }, []);
+  }, [leaderboardRetryKey]);
 
   const playGame = (gameId: string) => {
     playClick();
@@ -152,7 +168,9 @@ export default function PlayScreen() {
           />
           <View style={styles.brandCopy}>
             <Text style={styles.wordmark}>THE UNPACKING</Text>
-            <Text style={styles.greeting}>Ready to play{user?.displayName ? `, ${user.displayName}` : ''}?</Text>
+            <Text style={styles.greeting} numberOfLines={1}>
+              Ready to play{user?.displayName ? `, ${user.displayName}` : ''}?
+            </Text>
           </View>
           <View style={styles.headerActions}>
             <View style={styles.streakBadge}>
@@ -187,7 +205,6 @@ export default function PlayScreen() {
           <View style={[styles.heroCard, { borderColor: dailyGame.categories.includes('bible') || dailyGame.categories.includes('faith') ? '#6652A6' : '#3D5879' }]}>
             <View style={styles.heroTopline}>
               <View style={styles.heroTag}>
-                <Sparkles size={13} color="#F8C96A" />
                 <Text style={styles.heroTagText}>TODAY'S PICK</Text>
               </View>
               <Text style={styles.levelText}>LEVEL {level}</Text>
@@ -207,7 +224,6 @@ export default function PlayScreen() {
               <View style={styles.heroArtwork}>
                 <View style={styles.heroArtworkRing} />
                 <Text style={styles.heroEmoji}>{dailyGame.emoji}</Text>
-                <View style={styles.heroArtworkSparkle}><Sparkles size={14} color="#171A24" /></View>
               </View>
             </View>
             <View style={styles.levelTrack}>
@@ -230,7 +246,7 @@ export default function PlayScreen() {
           <View style={styles.firstPlayGuide}>
             <View style={styles.guideHeader}>
               <View style={styles.guideTitleWrap}>
-                <View style={styles.guideIcon}><Sparkles size={16} color={COLORS.primaryDark} /></View>
+                <View style={styles.guideIcon}><Gamepad2 size={16} color={COLORS.primaryDark} /></View>
                 <Text style={styles.guideTitle}>Your first round, made simple</Text>
               </View>
               <TouchableOpacity
@@ -331,7 +347,7 @@ export default function PlayScreen() {
           <View style={styles.categoryLine}>
             <BookOpen size={15} color={COLORS.purple} />
             <Text style={styles.categoryText}>
-              Your most-played category is <Text style={styles.categoryBold}>{categoryHighlight[0]}</Text> ({categoryHighlight[1].gamesPlayed} rounds).
+              Your most-played category is <Text style={styles.categoryBold}>{formatCategoryLabel(categoryHighlight[0])}</Text> ({categoryHighlight[1].gamesPlayed} rounds).
             </Text>
           </View>
         )}
@@ -339,7 +355,7 @@ export default function PlayScreen() {
         <View style={styles.sectionHeading}>
           <View>
             <Text style={styles.sectionTitle}>Leaderboard</Text>
-            <Text style={styles.sectionSubtitle}>Today’s top players.</Text>
+            <Text style={styles.sectionSubtitle}>Top scores across Play Along.</Text>
           </View>
           <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(tabs)/compete')}>
             <Text style={styles.seeAll}>View all</Text>
@@ -369,6 +385,16 @@ export default function PlayScreen() {
                 <Text style={styles.leaderboardEmpty}>
                   {leaderboardError ?? 'Play a round and your score will appear here.'}
                 </Text>
+                {leaderboardError && (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.leaderboardRetry}
+                    onPress={retryLeaderboard}
+                  >
+                    <RefreshCw size={13} color={COLORS.primaryDark} />
+                    <Text style={styles.leaderboardRetryText}>Try again</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
           )}
@@ -388,7 +414,7 @@ const styles = StyleSheet.create({
   brandCopy: { flex: 1 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   wordmark: { color: COLORS.primaryDark, fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
-  greeting: { marginTop: 3, color: COLORS.dark, fontSize: 20, lineHeight: 26, fontWeight: '900' },
+  greeting: { marginTop: 3, color: COLORS.dark, fontSize: 20, lineHeight: 26, fontWeight: '900', flexShrink: 1 },
   streakBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#FFF5E8', borderWidth: 1, borderColor: '#F8DFBF', borderRadius: 20, paddingHorizontal: 11, paddingVertical: 8 },
   streakText: { color: '#8A4D12', fontSize: 12, fontWeight: '900' },
   accountButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, borderRadius: 18 },
@@ -414,7 +440,6 @@ const styles = StyleSheet.create({
   heroArtwork: { width: 92, height: 92, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8C96A', borderRadius: 28, transform: [{ rotate: '4deg' }] },
   heroArtworkRing: { position: 'absolute', width: 68, height: 68, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(23,26,36,0.12)' },
   heroEmoji: { fontSize: 45, transform: [{ rotate: '-4deg' }] },
-  heroArtworkSparkle: { position: 'absolute', top: -5, right: -5, width: 26, height: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.white, borderRadius: 13 },
   firstPlayGuide: { backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 20, padding: SPACING.md, gap: SPACING.sm, ...SHADOWS.sm },
   guideHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm },
   guideTitleWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
@@ -471,6 +496,8 @@ const styles = StyleSheet.create({
   leaderboardEmptyCopy: { flex: 1, gap: 2 },
   leaderboardEmptyTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
   leaderboardEmpty: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
+  leaderboardRetry: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6, paddingVertical: 3 },
+  leaderboardRetryText: { color: COLORS.primaryDark, fontSize: 11, fontWeight: '900' },
   footer: { alignItems: 'center', paddingTop: SPACING.md },
   footerText: { color: COLORS.grayLight, fontSize: 8, fontWeight: '900', letterSpacing: 1.5 },
 });

@@ -8,7 +8,11 @@ import {
   ActivityIndicator,
   SafeAreaView,
   Alert,
+  Image,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as ImagePicker from 'expo-image-picker';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Text, TextInput } from '@/components/AppText';
 import {
   User,
@@ -22,10 +26,10 @@ import {
   Lock,
   Cloud,
   ChevronRight,
-  Sparkles,
   X,
   Mail,
   ShieldAlert,
+  ImagePlus,
 } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
@@ -39,11 +43,13 @@ import {
 import { TRIVIA_LOCATIONS } from '@/lib/gameContent';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
+const PROFILE_AVATAR_STORAGE_KEY = 'trivia-quest-profile-avatar';
+
 export default function ProfileScreen() {
   const router = useRouter();
   const { account } = useLocalSearchParams<{ account?: string }>();
   const { user, loading: authLoading, loginWithEmail, signUpWithEmail, loginWithGoogle, loginAnonymously, logout, error: authError } = useAuth();
-  const { progress, setProgress, ready, cloudConnected } = usePlayerProgress(user?.uid ?? null, authLoading);
+  const { progress, setProgress, ready, cloudConnected, error: progressSyncError, retrySync } = usePlayerProgress(user?.uid ?? null, authLoading);
   const { playClick, playCorrect } = useSoundEffects();
   const isGuest = !user || user.isAnonymous;
 
@@ -54,16 +60,86 @@ export default function ProfileScreen() {
   const [password, setPassword] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [localAuthError, setLocalAuthError] = useState<string | null>(null);
+  const [uploadedAvatarUri, setUploadedAvatarUri] = useState<string | null>(null);
+  const [avatarPickerVisible, setAvatarPickerVisible] = useState(false);
+  const [avatarReady, setAvatarReady] = useState(false);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
 
   const currentLevel = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
   const currentLevelXp = progress.xp % XP_PER_LEVEL;
   const progressRatio = currentLevelXp / XP_PER_LEVEL;
   const unlockedIds = new Set(progress.unlockedAchievementIds);
 
-  // Handle avatar select
-  const handleSelectAvatar = (newAvatar: string) => {
+  useEffect(() => {
+    let isMounted = true;
+    AsyncStorage.getItem(PROFILE_AVATAR_STORAGE_KEY)
+      .then(savedAvatar => {
+        if (isMounted && savedAvatar) setUploadedAvatarUri(savedAvatar);
+      })
+      .catch((error: unknown) => {
+        console.error('Could not load profile photo:', error);
+        if (isMounted) setAvatarError('Your saved profile photo could not be loaded.');
+      })
+      .finally(() => {
+        if (isMounted) setAvatarReady(true);
+      });
+
+    return () => { isMounted = false; };
+  }, []);
+
+  const handleSelectAvatar = async (newAvatar: string) => {
     playClick();
-    setProgress((prev: PlayerProgress) => ({ ...prev, avatar: newAvatar }));
+    setAvatarError(null);
+    try {
+      await AsyncStorage.removeItem(PROFILE_AVATAR_STORAGE_KEY);
+      setUploadedAvatarUri(null);
+      setProgress((prev: PlayerProgress) => ({ ...prev, avatar: newAvatar }));
+      setAvatarPickerVisible(false);
+    } catch (error: unknown) {
+      console.error('Could not update profile avatar:', error);
+      setAvatarError('Could not update your avatar. Please try again.');
+    }
+  };
+
+  const handleUploadAvatar = async () => {
+    setAvatarError(null);
+    setAvatarUploading(true);
+    try {
+      const selection = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 1,
+      });
+      if (selection.canceled) return;
+
+      const asset = selection.assets[0];
+      if (!asset?.uri) throw new Error('The selected photo could not be read.');
+
+      const imageContext = ImageManipulator.manipulate(asset.uri, {
+        maxWidth: 256,
+        maxHeight: 256,
+      });
+      const imageRef = await imageContext.renderAsync();
+      const optimizedImage = await imageRef.saveAsync({
+        format: SaveFormat.JPEG,
+        compress: 0.72,
+        base64: true,
+      });
+      if (!optimizedImage.base64) throw new Error('The selected photo could not be processed.');
+
+      const imageUri = `data:image/jpeg;base64,${optimizedImage.base64}`;
+      await AsyncStorage.setItem(PROFILE_AVATAR_STORAGE_KEY, imageUri);
+      setUploadedAvatarUri(imageUri);
+      setAvatarPickerVisible(false);
+      playCorrect();
+    } catch (error: unknown) {
+      console.error('Could not save profile photo:', error);
+      setAvatarError(error instanceof Error ? error.message : 'Could not save your profile photo.');
+    } finally {
+      setAvatarUploading(false);
+    }
   };
 
   // Auth submission
@@ -223,11 +299,25 @@ export default function ProfileScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Profile Card Header */}
+        <View style={styles.pageHeading}>
+          <View style={styles.pageHeadingCopy}>
+            <Text style={styles.pageEyebrow}>PLAYER DASHBOARD</Text>
+            <Text style={styles.pageTitle}>Your profile</Text>
+            <Text style={styles.pageSubtitle}>Track your progress, stats and achievements.</Text>
+          </View>
+          <View style={styles.pageHeadingIcon}>
+            <User size={20} color={COLORS.primaryDark} />
+          </View>
+        </View>
+
         <View style={styles.profileHeaderCard}>
           <View style={styles.avatarRow}>
             <View style={styles.avatarContainer}>
-              <Text style={styles.avatarBig}>{progress.avatar || '🇳🇬'}</Text>
+              {uploadedAvatarUri ? (
+                <Image source={{ uri: uploadedAvatarUri }} style={styles.avatarImage} accessibilityLabel="Uploaded profile photo" />
+              ) : (
+                <Text style={styles.avatarBig}>{progress.avatar || '🇳🇬'}</Text>
+              )}
             </View>
 
             <View style={styles.userInfo}>
@@ -290,53 +380,101 @@ export default function ProfileScreen() {
 
           {/* Sync Status Badge */}
           <View style={styles.syncRow}>
-            <Cloud size={14} color={cloudConnected ? '#38785A' : '#71717A'} />
+            <Cloud size={14} color={progressSyncError ? COLORS.red : cloudConnected ? '#38785A' : '#71717A'} />
             <Text
               style={[
                 styles.syncText,
-                { color: cloudConnected ? '#38785A' : '#71717A' },
+                { color: progressSyncError ? COLORS.red : cloudConnected ? '#38785A' : '#71717A' },
               ]}
             >
-              {cloudConnected
-                ? 'Synced to Firebase Cloud'
+              {progressSyncError
+                ? 'Cloud sync needs attention'
+                : cloudConnected
+                ? 'Progress synced to the cloud'
                 : user
-                ? 'Syncing account progress...'
-                : 'Local progress (Sign in to sync across devices)'}
+                ? 'Syncing progress...'
+                : 'Saved on this device · Sign in to sync across devices'}
             </Text>
           </View>
+          {progressSyncError && user && (
+            <View accessibilityRole="alert" style={styles.syncErrorBox}>
+              <Text style={styles.syncErrorText}>{progressSyncError}</Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Retry syncing progress"
+                style={styles.syncRetryButton}
+                onPress={retrySync}
+              >
+                <Text style={styles.syncRetryText}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
 
-        {/* Avatar Customization */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Choose Your Avatar</Text>
-          <View style={styles.avatarPickerRow}>
-            {PLAYER_AVATARS.map((av) => {
-              const isSelected = progress.avatar === av;
-              return (
-                <TouchableOpacity
-                  key={av}
-                  style={[
-                    styles.avatarChoice,
-                    isSelected && styles.avatarChoiceSelected,
-                  ]}
-                  onPress={() => handleSelectAvatar(av)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.avatarChoiceEmoji}>{av}</Text>
-                  {isSelected && (
-                    <View style={styles.avatarCheckBadge}>
-                      <CheckCircle2 size={12} color="#FFFFFF" />
-                    </View>
-                  )}
-                </TouchableOpacity>
-              );
-            })}
+          <View style={styles.sectionHeadingRow}>
+            <Text style={[styles.sectionTitle, styles.sectionTitleNoMargin]}>Profile photo</Text>
+            <Text style={styles.sectionHint}>Personalize your account</Text>
           </View>
+          <View style={styles.avatarEditorCard}>
+            <View style={styles.avatarEditorPreview}>
+              {uploadedAvatarUri ? (
+                <Image source={{ uri: uploadedAvatarUri }} style={styles.avatarImage} accessibilityLabel="Uploaded profile photo" />
+              ) : (
+                <Text style={styles.avatarEditorFallback}>{progress.avatar || '🇳🇬'}</Text>
+              )}
+            </View>
+            <View style={styles.avatarEditorCopy}>
+              <Text style={styles.avatarEditorTitle}>
+                {uploadedAvatarUri ? 'Custom photo' : 'Game avatar'}
+              </Text>
+              <Text style={styles.avatarEditorDescription}>
+                Add a photo or choose one of the game avatars.
+              </Text>
+              <View style={styles.avatarEditorActions}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Upload a profile photo"
+                  accessibilityState={{ disabled: !avatarReady || avatarUploading }}
+                  style={[styles.avatarUploadButton, (!avatarReady || avatarUploading) && styles.disabledButton]}
+                  onPress={handleUploadAvatar}
+                  disabled={!avatarReady || avatarUploading}
+                >
+                  {avatarUploading ? (
+                    <ActivityIndicator size="small" color={COLORS.white} />
+                  ) : (
+                    <ImagePlus size={15} color={COLORS.white} />
+                  )}
+                  <Text style={styles.avatarUploadButtonText}>
+                    {avatarUploading ? 'Preparing…' : 'Upload photo'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Choose a game avatar"
+                  accessibilityState={{ disabled: !avatarReady || avatarUploading }}
+                  style={[styles.avatarPresetButton, (!avatarReady || avatarUploading) && styles.disabledButton]}
+                  onPress={() => {
+                    setAvatarError(null);
+                    setAvatarPickerVisible(true);
+                  }}
+                  disabled={!avatarReady || avatarUploading}
+                >
+                  <Text style={styles.avatarPresetButtonText}>Choose preset</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+          {avatarError && (
+            <View accessibilityRole="alert" style={styles.avatarErrorBox}>
+              <Text style={styles.avatarErrorText}>{avatarError}</Text>
+            </View>
+          )}
         </View>
 
         {/* Stats Grid */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Player Statistics</Text>
+          <Text style={styles.sectionTitle}>Player statistics</Text>
           <View style={styles.statsGrid}>
             <View style={styles.statBox}>
               <View style={[styles.statIconBadge, { backgroundColor: '#EBF3FE' }]}>
@@ -373,7 +511,7 @@ export default function ProfileScreen() {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Game History & Personal Bests</Text>
+          <Text style={styles.sectionTitle}>Game history & personal bests</Text>
           {progress.gameHistory.length > 0 ? (
             <View style={styles.historyList}>
               {progress.gameHistory.slice(0, 5).map((entry, index) => {
@@ -402,12 +540,12 @@ export default function ProfileScreen() {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Category Stats</Text>
+          <Text style={styles.sectionTitle}>Category stats</Text>
           {categoryStats.length > 0 ? (
             <View style={styles.historyList}>
               {categoryStats.slice(0, 6).map(([category, stats]) => (
                 <View key={category} style={styles.categoryRow}>
-                  <Text style={styles.categoryName}>{category.replaceAll('-', ' ')}</Text>
+                  <Text style={styles.categoryName}>{category.replace(/[-_]/g, ' ')}</Text>
                   <Text style={styles.categoryMetric}>
                     {stats.totalQuestions > 0
                       ? `${Math.round((stats.correctAnswers / stats.totalQuestions) * 100)}% · `
@@ -426,7 +564,7 @@ export default function ProfileScreen() {
 
         {/* Unlocked Locations */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Trivia World Exploration</Text>
+          <Text style={styles.sectionTitle}>Trivia world exploration</Text>
           <View style={styles.locationsList}>
             {TRIVIA_LOCATIONS.map((loc) => {
               const unlocked = currentLevel >= loc.requiredLevel;
@@ -470,7 +608,7 @@ export default function ProfileScreen() {
 
         {/* Achievements */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Badges & Achievements</Text>
+          <Text style={styles.sectionTitle}>Badges & achievements</Text>
           <View style={styles.achievementsGrid}>
             {achievements.map((a) => (
               <View
@@ -522,6 +660,65 @@ export default function ProfileScreen() {
           </TouchableOpacity>
         )}
       </ScrollView>
+
+      <Modal
+        visible={avatarPickerVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setAvatarPickerVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.avatarPickerModal}>
+            <View style={styles.modalHeader}>
+              <View style={styles.avatarModalHeading}>
+                <Text style={styles.modalTitle}>Choose a game avatar</Text>
+                <Text style={styles.modalSub}>Select a preset for your profile.</Text>
+              </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Close avatar selection"
+                onPress={() => setAvatarPickerVisible(false)}
+                style={styles.modalCloseBtn}
+              >
+                <X size={20} color={COLORS.dark} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.avatarPresetGrid}>
+              {PLAYER_AVATARS.map(avatar => {
+                const isSelected = !uploadedAvatarUri && progress.avatar === avatar;
+                return (
+                  <TouchableOpacity
+                    key={avatar}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Select avatar ${avatar}`}
+                    accessibilityState={{ selected: isSelected }}
+                    style={[
+                      styles.avatarPresetChoice,
+                      isSelected && styles.avatarPresetChoiceSelected,
+                    ]}
+                    onPress={() => { void handleSelectAvatar(avatar); }}
+                  >
+                    <Text style={styles.avatarPresetEmoji}>{avatar}</Text>
+                    {isSelected && <CheckCircle2 size={15} color={COLORS.green} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {avatarError && (
+              <View accessibilityRole="alert" style={styles.avatarErrorBox}>
+                <Text style={styles.avatarErrorText}>{avatarError}</Text>
+              </View>
+            )}
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.avatarModalDone}
+              onPress={() => setAvatarPickerVisible(false)}
+            >
+              <Text style={styles.avatarModalDoneText}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       {/* Auth Modal */}
       <Modal
@@ -641,13 +838,52 @@ const styles = StyleSheet.create({
     maxWidth: 760,
     alignSelf: 'center',
     paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 40,
+    paddingTop: 24,
+    paddingBottom: 88,
+  },
+  pageHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+    marginBottom: SPACING.lg,
+  },
+  pageHeadingCopy: {
+    flex: 1,
+  },
+  pageEyebrow: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.1,
+    color: COLORS.primaryDark,
+  },
+  pageTitle: {
+    marginTop: 2,
+    fontSize: 26,
+    lineHeight: 32,
+    fontWeight: '900',
+    color: COLORS.dark,
+  },
+  pageSubtitle: {
+    marginTop: 2,
+    fontSize: 13,
+    lineHeight: 18,
+    color: COLORS.gray,
+  },
+  pageHeadingIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primaryLight,
+    borderWidth: 1,
+    borderColor: '#F3D0D3',
   },
   profileHeaderCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 24,
-    padding: SPACING.lg,
+    borderRadius: 22,
+    padding: SPACING.xl,
     borderWidth: 1,
     borderColor: COLORS.border,
     marginBottom: SPACING.lg,
@@ -656,21 +892,27 @@ const styles = StyleSheet.create({
   avatarRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: SPACING.md,
+    marginBottom: SPACING.lg,
   },
   avatarContainer: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 70,
+    height: 70,
+    borderRadius: 24,
     backgroundColor: COLORS.primaryLight,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: SPACING.md,
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
   },
   avatarBig: {
-    fontSize: 34,
+    fontSize: 36,
   },
   userInfo: {
     flex: 1,
@@ -680,12 +922,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   userName: {
-    fontSize: 18,
+    fontSize: 20,
+    lineHeight: 25,
     fontWeight: '800',
     color: COLORS.dark,
   },
   userRole: {
     fontSize: 12,
+    lineHeight: 17,
     color: COLORS.gray,
     marginTop: 2,
   },
@@ -695,10 +939,10 @@ const styles = StyleSheet.create({
     gap: 4,
     backgroundColor: COLORS.primaryLight,
     alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    marginTop: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 10,
+    marginTop: 7,
   },
   levelTagText: {
     fontSize: 11,
@@ -706,18 +950,21 @@ const styles = StyleSheet.create({
     color: COLORS.primaryDark,
   },
   logoutBtn: {
-    padding: 8,
-    backgroundColor: '#FEECEB',
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.redLight,
+    borderRadius: 14,
   },
   loginSmallBtn: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
+    paddingHorizontal: 14,
+    borderRadius: 13,
   },
   loginSmallBtnText: {
     fontSize: 12,
@@ -725,8 +972,8 @@ const styles = StyleSheet.create({
     color: COLORS.white,
   },
   xpSection: {
-    marginTop: SPACING.sm,
-    paddingTop: SPACING.sm,
+    marginTop: 0,
+    paddingTop: SPACING.md,
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
   },
@@ -734,20 +981,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
+    gap: SPACING.sm,
+    marginBottom: 8,
   },
   xpCurrentText: {
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '900',
     color: COLORS.dark,
   },
   xpNextText: {
     fontSize: 11,
+    textAlign: 'right',
     fontWeight: '600',
     color: COLORS.gray,
   },
   progressBarBg: {
-    height: 8,
+    height: 9,
     backgroundColor: '#E2E8F0',
     borderRadius: 4,
     overflow: 'hidden',
@@ -758,59 +1007,220 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   syncRow: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 10,
+    alignItems: 'flex-start',
+    gap: 7,
+    marginTop: SPACING.md,
+    maxWidth: '100%',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: COLORS.background,
+  },
+  syncErrorBox: {
+    marginTop: 8,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    backgroundColor: '#FEF2F2',
+  },
+  syncErrorText: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.red,
+  },
+  syncRetryButton: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    paddingVertical: 4,
+  },
+  syncRetryText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.red,
   },
   syncText: {
     fontSize: 11,
+    lineHeight: 16,
     fontWeight: '600',
+    flexShrink: 1,
   },
   section: {
-    marginBottom: SPACING.lg,
+    marginBottom: SPACING.xl,
+  },
+  sectionHeadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    marginBottom: SPACING.sm,
   },
   sectionTitle: {
-    fontSize: 16,
-    fontWeight: '800',
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '900',
     color: COLORS.dark,
-    marginBottom: SPACING.sm,
     letterSpacing: -0.2,
+    marginBottom: SPACING.sm,
   },
-  avatarPickerRow: {
+  sectionTitleNoMargin: {
+    marginBottom: 0,
+  },
+  sectionHint: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.gray,
+  },
+  avatarEditorCard: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     backgroundColor: COLORS.surface,
-    padding: SPACING.md,
-    borderRadius: 18,
+    padding: SPACING.lg,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: COLORS.border,
+    alignItems: 'center',
+    gap: SPACING.md,
+    ...SHADOWS.sm,
   },
-  avatarChoice: {
-    position: 'relative',
-    width: 44,
-    height: 44,
+  avatarEditorPreview: {
+    width: 68,
+    height: 68,
+    flexShrink: 0,
     borderRadius: 22,
     backgroundColor: COLORS.background,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'transparent',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: 'hidden',
   },
-  avatarChoiceSelected: {
+  avatarEditorFallback: {
+    fontSize: 34,
+  },
+  avatarEditorCopy: {
+    flex: 1,
+    gap: 3,
+  },
+  avatarEditorTitle: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '900',
+    color: COLORS.dark,
+  },
+  avatarEditorDescription: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: COLORS.gray,
+  },
+  avatarEditorActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginTop: 6,
+  },
+  avatarUploadButton: {
+    minHeight: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    borderRadius: 11,
+    backgroundColor: COLORS.primary,
+  },
+  avatarUploadButtonText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.white,
+  },
+  avatarPresetButton: {
+    minHeight: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 11,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+  },
+  avatarPresetButtonText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.dark,
+  },
+  disabledButton: {
+    opacity: 0.55,
+  },
+  avatarErrorBox: {
+    marginTop: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    backgroundColor: COLORS.redLight,
+  },
+  avatarErrorText: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.redDark,
+  },
+  avatarPickerModal: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+    padding: SPACING.xl,
+    paddingBottom: 36,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    backgroundColor: COLORS.white,
+  },
+  avatarModalHeading: {
+    flex: 1,
+  },
+  avatarPresetGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: SPACING.md,
+    marginTop: SPACING.sm,
+  },
+  avatarPresetChoice: {
+    width: '29%',
+    minWidth: 76,
+    maxWidth: 120,
+    minHeight: 76,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.background,
+  },
+  avatarPresetChoiceSelected: {
     borderColor: COLORS.primary,
     backgroundColor: COLORS.primaryLight,
   },
-  avatarChoiceEmoji: {
-    fontSize: 22,
+  avatarPresetEmoji: {
+    fontSize: 26,
   },
-  avatarCheckBadge: {
-    position: 'absolute',
-    bottom: -2,
-    right: -2,
-    backgroundColor: COLORS.green,
-    borderRadius: 8,
-    padding: 1,
+  avatarModalDone: {
+    minHeight: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: SPACING.lg,
+    borderRadius: 13,
+    backgroundColor: COLORS.dark,
+  },
+  avatarModalDoneText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: COLORS.white,
   },
   statsGrid: {
     flexDirection: 'row',
@@ -820,29 +1230,31 @@ const styles = StyleSheet.create({
   statBox: {
     flex: 1,
     minWidth: '47%',
+    minHeight: 132,
     backgroundColor: COLORS.surface,
-    borderRadius: 16,
-    padding: SPACING.md,
+    borderRadius: 18,
+    padding: SPACING.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
     alignItems: 'flex-start',
     ...SHADOWS.sm,
   },
   statIconBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
+    marginBottom: 10,
   },
   statValue: {
-    fontSize: 20,
+    fontSize: 24,
     fontWeight: '900',
     color: COLORS.dark,
   },
   statLabel: {
-    fontSize: 11,
+    fontSize: 12,
+    lineHeight: 17,
     color: COLORS.gray,
     fontWeight: '600',
     marginTop: 2,
@@ -866,15 +1278,15 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.borderLight,
   },
   historyCopy: { flex: 1, gap: 4 },
-  historyTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '800' },
-  historyMeta: { color: COLORS.gray, fontSize: 10 },
+  historyTitle: { color: COLORS.dark, fontSize: 13, fontWeight: '800' },
+  historyMeta: { color: COLORS.gray, fontSize: 11 },
   historyScoreWrap: { alignItems: 'flex-end', gap: 3 },
   historyScore: { color: COLORS.dark, fontSize: 14, fontWeight: '900' },
-  personalBestLabel: { color: COLORS.greenDark, fontSize: 7, fontWeight: '900', letterSpacing: 0.4 },
-  historyEmpty: { backgroundColor: COLORS.surface, borderRadius: 16, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.md },
-  historyEmptyText: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
+  personalBestLabel: { color: COLORS.greenDark, fontSize: 9, fontWeight: '900', letterSpacing: 0.4 },
+  historyEmpty: { backgroundColor: COLORS.surface, borderRadius: 16, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.lg },
+  historyEmptyText: { color: COLORS.gray, fontSize: 12, lineHeight: 18 },
   categoryRow: {
-    minHeight: 42,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -883,8 +1295,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.borderLight,
   },
-  categoryName: { flex: 1, color: COLORS.dark, fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
-  categoryMetric: { color: COLORS.gray, fontSize: 10, fontWeight: '700' },
+  categoryName: { flex: 1, color: COLORS.dark, fontSize: 12, fontWeight: '800', textTransform: 'capitalize' },
+  categoryMetric: { color: COLORS.gray, fontSize: 11, fontWeight: '700' },
   locationsList: {
     backgroundColor: COLORS.surface,
     borderRadius: 18,
@@ -969,7 +1381,7 @@ const styles = StyleSheet.create({
     ...SHADOWS.sm,
   },
   badgeCardLocked: {
-    opacity: 0.5,
+    opacity: 0.68,
     backgroundColor: '#FAFAFA',
   },
   badgeTopRow: {

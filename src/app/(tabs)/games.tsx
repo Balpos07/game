@@ -6,9 +6,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Text } from '@/components/AppText';
+import { Text, TextInput } from '@/components/AppText';
 import { useRouter } from 'expo-router';
-import { Lock, Play } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Lock, Play, Search, SlidersHorizontal, X } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { GAME_CATALOG, GAME_CATEGORIES, GAME_FORMATS, type GameCategory, type GameDifficulty } from '@/data/games';
 import { useQuestionBank } from '@/hooks/useQuestionBank';
@@ -42,12 +42,37 @@ export default function GamesScreen() {
   const [category, setCategory] = useState<GameCategory | 'all'>('all');
   const [format, setFormat] = useState<(typeof GAME_FORMATS)[number]['id']>('all');
   const [difficulty, setDifficulty] = useState<DifficultyFilter>('all');
+  const [search, setSearch] = useState('');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const searchTerm = search.trim().toLowerCase().replace(/[-_]/g, ' ');
 
   const games = useMemo(() => GAME_CATALOG.filter(game => (
     (category === 'all' || game.categories.includes(category))
     && (format === 'all' || game.format === format)
     && (difficulty === 'all' || game.difficulty === difficulty)
-  )), [category, format, difficulty]);
+    && (
+      !searchTerm
+      || [
+        game.title,
+        game.description,
+        game.format,
+        game.difficulty,
+        ...game.categories,
+      ].some(value => value.toLowerCase().replace(/[-_]/g, ' ').includes(searchTerm))
+    )
+  )), [category, format, difficulty, searchTerm]);
+  const activeFilterCount = Number(category !== 'all')
+    + Number(format !== 'all')
+    + Number(difficulty !== 'all')
+    + Number(Boolean(search.trim()));
+  const hasFilters = activeFilterCount > 0;
+
+  const clearFilters = () => {
+    setCategory('all');
+    setFormat('all');
+    setDifficulty('all');
+    setSearch('');
+  };
 
   const startTrivia = () => {
     if (!ready) return;
@@ -74,7 +99,48 @@ export default function GamesScreen() {
             </View>
           </View>
         )}
-        <Text style={styles.filterTitle}>Categories</Text>
+        <View style={styles.searchBox}>
+          <Search size={18} color={COLORS.gray} />
+          <TextInput
+            accessibilityLabel="Search games"
+            style={styles.searchInput}
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search games, topics or formats"
+            placeholderTextColor={COLORS.grayLight}
+            returnKeyType="search"
+            autoCorrect={false}
+          />
+          {search.length > 0 && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Clear game search"
+              style={styles.clearSearchButton}
+              onPress={() => setSearch('')}
+            >
+              <X size={16} color={COLORS.gray} />
+            </TouchableOpacity>
+          )}
+        </View>
+
+        <View style={styles.filterHeading}>
+          <Text style={styles.filterTitle}>Categories</Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showAdvancedFilters }}
+            accessibilityLabel={showAdvancedFilters ? 'Hide additional filters' : 'Show additional filters'}
+            style={[styles.filterToggle, showAdvancedFilters && styles.filterToggleActive]}
+            onPress={() => setShowAdvancedFilters(value => !value)}
+          >
+            <SlidersHorizontal size={15} color={showAdvancedFilters ? COLORS.primaryDark : COLORS.gray} />
+            <Text style={[styles.filterToggleText, showAdvancedFilters && styles.filterToggleTextActive]}>
+              Filters{activeFilterCount > 0 ? ` · ${activeFilterCount}` : ''}
+            </Text>
+            {showAdvancedFilters
+              ? <ChevronUp size={15} color={COLORS.gray} />
+              : <ChevronDown size={15} color={COLORS.gray} />}
+          </TouchableOpacity>
+        </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
           <FilterPill label="Everything" selected={category === 'all'} onPress={() => setCategory('all')} />
           {GAME_CATEGORIES.map(item => (
@@ -87,50 +153,70 @@ export default function GamesScreen() {
           ))}
         </ScrollView>
 
-        <Text style={styles.filterTitle}>Game format</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-          {GAME_FORMATS.map(item => (
-            <FilterPill
-              key={item.id}
-              label={item.label}
-              selected={format === item.id}
-              onPress={() => setFormat(item.id)}
-            />
-          ))}
-        </ScrollView>
-
-        <Text style={styles.filterTitle}>Difficulty</Text>
-        <View style={styles.difficultyRow}>
-          {(['all', 'easy', 'medium', 'hard'] as const).map(item => (
-            <FilterPill
-              key={item}
-              label={item === 'all' ? 'Any' : item}
-              selected={difficulty === item}
-              onPress={() => setDifficulty(item)}
-            />
-          ))}
-        </View>
+        {showAdvancedFilters && (
+          <View style={styles.advancedFilters}>
+            <View style={styles.filterGroup}>
+              <Text style={styles.filterGroupTitle}>Game format</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+                {GAME_FORMATS.map(item => (
+                  <FilterPill
+                    key={item.id}
+                    label={item.label}
+                    selected={format === item.id}
+                    onPress={() => setFormat(item.id)}
+                  />
+                ))}
+              </ScrollView>
+            </View>
+            <View style={styles.filterGroup}>
+              <Text style={styles.filterGroupTitle}>Difficulty</Text>
+              <View style={styles.difficultyRow}>
+                {(['all', 'easy', 'medium', 'hard'] as const).map(item => (
+                  <FilterPill
+                    key={item}
+                    label={item === 'all' ? 'Any' : item}
+                    selected={difficulty === item}
+                    onPress={() => setDifficulty(item)}
+                  />
+                ))}
+              </View>
+            </View>
+          </View>
+        )}
 
         <View style={styles.gamesHeading}>
-          <Text style={styles.sectionTitle}>All games</Text>
-          <Text style={styles.countText}>{games.length}</Text>
+          <View style={styles.gamesHeadingCopy}>
+            <Text style={styles.sectionTitle}>{hasFilters ? 'Matching games' : 'All games'}</Text>
+            <Text style={styles.resultsText}>
+              {games.length} {games.length === 1 ? 'game' : 'games'} to explore
+            </Text>
+          </View>
+          {hasFilters && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.clearFiltersButton}
+              onPress={clearFilters}
+            >
+              <Text style={styles.clearFiltersText}>Clear all</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {games.length === 0 ? (
           <View style={styles.emptyState}>
             <View style={styles.emptyIcon}><Lock size={19} color={COLORS.gray} /></View>
-            <Text style={styles.emptyTitle}>No games match those filters</Text>
-            <Text style={styles.emptyText}>Try another category, format or difficulty.</Text>
+            <Text style={styles.emptyTitle}>No games found</Text>
+            <Text style={styles.emptyText}>
+              {search.trim()
+                ? `No games match “${search.trim()}”. Try a different search or clear your filters.`
+                : 'Try another category, format or difficulty.'}
+            </Text>
             <TouchableOpacity
               accessibilityRole="button"
               style={styles.resetButton}
-              onPress={() => {
-                setCategory('all');
-                setFormat('all');
-                setDifficulty('all');
-              }}
+              onPress={clearFilters}
             >
-              <Text style={styles.resetButtonText}>Clear filters</Text>
+              <Text style={styles.resetButtonText}>Reset search and filters</Text>
             </TouchableOpacity>
           </View>
         ) : games.map(game => {
@@ -143,14 +229,14 @@ export default function GamesScreen() {
               </View>
               <View style={styles.gameCopy}>
                 <View style={styles.gameTitleRow}>
-                  <Text style={[styles.gameTitle, { color: tone.accent }]}>{game.title}</Text>
+                  <Text style={[styles.gameTitle, { color: tone.accent }]} numberOfLines={1}>{game.title}</Text>
                   {!game.available && (
                     <View style={styles.statusPill}>
                       <Text style={styles.statusText}>COMING SOON</Text>
                     </View>
                   )}
                 </View>
-                <Text style={styles.gameDescription}>{game.description}</Text>
+                <Text style={styles.gameDescription} numberOfLines={2}>{game.description}</Text>
                 <Text style={styles.gameMeta}>
                   {game.format.replaceAll('-', ' ')} · {game.difficulty} · {game.duration}
                 </Text>
@@ -226,8 +312,30 @@ const styles = StyleSheet.create({
   warningCopy: { flex: 1, gap: 2 },
   warningTitle: { color: COLORS.greenDark, fontSize: 12, fontWeight: '900' },
   questionWarningText: { color: '#476454', fontSize: 11, lineHeight: 16 },
-  content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40, gap: 14, backgroundColor: COLORS.background },
-  filterTitle: { fontSize: 13, fontWeight: '900', color: COLORS.dark, marginTop: 2 },
+  content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 88, gap: 13, backgroundColor: COLORS.background },
+  searchBox: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 15,
+    ...SHADOWS.sm,
+  },
+  searchInput: { flex: 1, minWidth: 0, paddingVertical: 10, color: COLORS.dark, fontSize: 13 },
+  clearSearchButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: COLORS.background },
+  filterHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm, marginTop: 2 },
+  filterTitle: { fontSize: 14, fontWeight: '900', color: COLORS.dark },
+  filterToggle: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: 11, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border },
+  filterToggleActive: { backgroundColor: COLORS.primaryLight, borderColor: '#F3D0D3' },
+  filterToggleText: { color: COLORS.gray, fontSize: 11, fontWeight: '800' },
+  filterToggleTextActive: { color: COLORS.primaryDark },
+  advancedFilters: { gap: SPACING.md, padding: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16 },
+  filterGroup: { gap: SPACING.sm },
+  filterGroupTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
   filterRow: { gap: SPACING.sm, paddingVertical: 2 },
   difficultyRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm },
   filterPill: {
@@ -243,18 +351,12 @@ const styles = StyleSheet.create({
   filterPillSelected: { backgroundColor: COLORS.dark, borderColor: COLORS.dark },
   filterText: { color: COLORS.dark, fontSize: 12, fontWeight: '700', textTransform: 'capitalize' },
   filterTextSelected: { color: COLORS.white },
-  gamesHeading: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, marginTop: SPACING.sm },
+  gamesHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm, marginTop: SPACING.sm },
+  gamesHeadingCopy: { flex: 1 },
   sectionTitle: { fontSize: 17, fontWeight: '900', color: COLORS.dark },
-  countText: {
-    overflow: 'hidden',
-    backgroundColor: COLORS.blueLight,
-    borderRadius: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    color: COLORS.blueDark,
-    fontSize: 11,
-    fontWeight: '800',
-  },
+  resultsText: { marginTop: 2, color: COLORS.gray, fontSize: 11 },
+  clearFiltersButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 11 },
+  clearFiltersText: { color: COLORS.primaryDark, fontSize: 11, fontWeight: '900' },
   gameCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -264,13 +366,13 @@ const styles = StyleSheet.create({
     borderLeftWidth: 4,
     borderColor: COLORS.border,
     borderRadius: 18,
-    padding: SPACING.md,
+    padding: 11,
     ...SHADOWS.sm,
   },
   comingSoonCard: { opacity: 0.78 },
   gameIcon: {
-    width: 48,
-    height: 48,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.primaryLight,
@@ -279,7 +381,7 @@ const styles = StyleSheet.create({
   gameEmoji: { fontSize: 25 },
   gameCopy: { flex: 1, gap: 3 },
   gameTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: SPACING.sm },
-  gameTitle: { fontSize: 14, fontWeight: '900', color: COLORS.dark },
+  gameTitle: { fontSize: 14, lineHeight: 18, fontWeight: '900', color: COLORS.dark },
   statusPill: {
     backgroundColor: COLORS.borderLight,
     paddingHorizontal: 6,
@@ -287,11 +389,11 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   statusText: { fontSize: 8, fontWeight: '900', color: COLORS.gray, letterSpacing: 0.4 },
-  gameDescription: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
+  gameDescription: { color: COLORS.gray, fontSize: 11, lineHeight: 15 },
   gameMeta: { color: COLORS.blueDark, fontSize: 10, fontWeight: '700', textTransform: 'capitalize' },
   playButton: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.primary,

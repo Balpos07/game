@@ -23,7 +23,6 @@ import {
   RotateCcw,
   Home,
   Award,
-  Sparkles,
   Share2,
   Swords,
 } from 'lucide-react-native';
@@ -48,13 +47,6 @@ import ConfettiOverlay from '@/components/ConfettiOverlay';
 import { ChallengeResultsPanel } from '@/components/games/GameFrame';
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D'];
-
-const OPTION_COLORS = [
-  { border: '#3186FF', bg: '#EFF6FF', text: '#1D4ED8', labelBg: '#3186FF' }, // Blue
-  { border: '#EA4335', bg: '#FEF2F2', text: '#B91C1C', labelBg: '#EA4335' }, // Red
-  { border: '#FBBC05', bg: '#FEFCE8', text: '#A16207', labelBg: '#EAB308' }, // Yellow
-  { border: '#34A853', bg: '#F0FDF4', text: '#15803D', labelBg: '#34A853' }, // Green
-];
 
 const DIFFICULTY_CONFIG = {
   easy: { color: '#34A853', bg: '#E6F4EA', label: 'EASY' },
@@ -359,7 +351,7 @@ export default function QuizScreen() {
             <Text style={styles.scoreCardLabel}>FINAL SCORE</Text>
             <Text style={styles.scoreCardValue}>{score.toLocaleString()}</Text>
             <View style={styles.xpEarnedPill}>
-              <Sparkles size={14} color={COLORS.primaryDark} />
+              <Award size={14} color={COLORS.primaryDark} />
               <Text style={styles.xpEarnedText}>+{earnedXp} Play Along XP</Text>
             </View>
           </View>
@@ -447,6 +439,26 @@ export default function QuizScreen() {
             </TouchableOpacity>
           </View>
         </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  if (!currentQuestion) {
+    return (
+      <SafeAreaView style={styles.centerContainer}>
+        <Text style={styles.emptyRoundTitle}>No active trivia round</Text>
+        <Text style={styles.emptyRoundMessage}>Choose a game from the library to start playing.</Text>
+        <TouchableOpacity
+          accessibilityRole="button"
+          style={styles.returnToGamesButton}
+          onPress={() => {
+            playClick();
+            resetQuiz();
+            router.replace('/(tabs)/games');
+          }}
+        >
+          <Text style={styles.returnToGamesText}>Back to Games</Text>
+        </TouchableOpacity>
       </SafeAreaView>
     );
   }
@@ -572,8 +584,6 @@ export default function QuizScreen() {
             const isEliminated = eliminatedOptions.includes(index);
             const isCorrect = index === currentQuestion.correct_option_index;
             const isSelected = selectedOption === index;
-            const optColor = OPTION_COLORS[index % OPTION_COLORS.length];
-
             const isWrong = isAnswered && isSelected && !isCorrect;
             const isDimmed = isAnswered && !isCorrect && !isSelected;
 
@@ -602,7 +612,7 @@ export default function QuizScreen() {
                         ? '#34A853'
                         : isWrong
                         ? '#EA4335'
-                        : optColor.labelBg,
+                        : COLORS.blueDark,
                     },
                   ]}
                 >
@@ -629,9 +639,23 @@ export default function QuizScreen() {
 
         {/* Explanation & Next Button Banner */}
         {isAnswered && (
-          <View style={styles.explanationCard}>
+          <View
+            style={[
+              styles.explanationCard,
+              selectedOption === currentQuestion.correct_option_index
+                ? styles.explanationCardCorrect
+                : styles.explanationCardIncorrect,
+            ]}
+          >
             <View style={styles.explanationHeader}>
-              <Text style={styles.explanationTitle}>
+              <Text
+                style={[
+                  styles.explanationTitle,
+                  selectedOption === currentQuestion.correct_option_index
+                    ? styles.explanationTitleCorrect
+                    : styles.explanationTitleIncorrect,
+                ]}
+              >
                 {selectedOption === currentQuestion.correct_option_index
                   ? '🎉 Correct!'
                   : selectedOption === -1
@@ -679,6 +703,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.gray,
   },
+  emptyRoundTitle: { color: COLORS.dark, fontSize: 20, fontWeight: '900' },
+  emptyRoundMessage: { maxWidth: 280, color: COLORS.gray, fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  returnToGamesButton: { minHeight: 46, justifyContent: 'center', paddingHorizontal: SPACING.lg, backgroundColor: COLORS.primary, borderRadius: 14 },
+  returnToGamesText: { color: COLORS.white, fontSize: 13, fontWeight: '900' },
   topBar: {
     width: '100%',
     maxWidth: 760,
@@ -687,7 +715,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm,
+    paddingVertical: 10,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
@@ -710,7 +738,7 @@ const styles = StyleSheet.create({
   },
   headerProgressBarBg: {
     width: '100%',
-    height: 6,
+    height: 7,
     backgroundColor: '#E2E8F0',
     borderRadius: 3,
     overflow: 'hidden',
@@ -723,9 +751,10 @@ const styles = StyleSheet.create({
   scoreBadge: {
     alignItems: 'center',
     backgroundColor: COLORS.primaryLight,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 10,
+    minWidth: 48,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 12,
   },
   scoreText: {
     fontSize: 13,
@@ -749,7 +778,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: SPACING.sm,
+    marginBottom: SPACING.md,
   },
   streakPill: {
     flexDirection: 'row',
@@ -772,9 +801,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     backgroundColor: '#EFF6FF',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 14,
+    minHeight: 36,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 13,
     borderWidth: 1,
     borderColor: '#BFDBFE',
   },
@@ -793,7 +823,7 @@ const styles = StyleSheet.create({
   lifelinesRow: {
     flexDirection: 'row',
     gap: SPACING.sm,
-    marginBottom: SPACING.md,
+    marginBottom: SPACING.lg,
   },
   lifelineBtn: {
     flex: 1,
@@ -802,8 +832,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     backgroundColor: COLORS.surface,
+    minHeight: 42,
     paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: 13,
     borderWidth: 1,
     borderColor: COLORS.border,
     ...SHADOWS.sm,
@@ -822,11 +853,11 @@ const styles = StyleSheet.create({
   },
   questionCard: {
     backgroundColor: COLORS.dark,
-    borderRadius: 22,
+    borderRadius: 24,
     padding: SPACING.xl,
     borderWidth: 1,
     borderColor: '#343A48',
-    marginBottom: SPACING.md,
+    marginBottom: SPACING.lg,
     ...SHADOWS.md,
   },
   metaRow: {
@@ -857,10 +888,10 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   questionText: {
-    fontSize: 21,
+    fontSize: 22,
     fontWeight: '800',
     color: COLORS.white,
-    lineHeight: 30,
+    lineHeight: 32,
     letterSpacing: -0.2,
   },
   codeSnippetBox: {
@@ -875,7 +906,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   optionsList: {
-    gap: 10,
+    gap: 11,
     marginBottom: SPACING.md,
   },
   optionCard: {
@@ -885,8 +916,8 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
     borderRadius: 16,
     borderWidth: 1.5,
-    borderColor: '#DFE3EA',
-    minHeight: 62,
+    borderColor: COLORS.border,
+    minHeight: 66,
     ...SHADOWS.sm,
   },
   optionLabelBox: {
@@ -943,6 +974,8 @@ const styles = StyleSheet.create({
     marginTop: 4,
     ...SHADOWS.sm,
   },
+  explanationCardCorrect: { backgroundColor: '#F3FBF5', borderColor: '#B7E2C2' },
+  explanationCardIncorrect: { backgroundColor: '#FFF7F6', borderColor: '#F2C6C2' },
   explanationHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -954,6 +987,8 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.dark,
   },
+  explanationTitleCorrect: { color: '#1E6A36' },
+  explanationTitleIncorrect: { color: '#A82B20' },
   pointsEarnedBadge: {
     backgroundColor: '#E6F4EA',
     paddingHorizontal: 8,
@@ -993,13 +1028,14 @@ const styles = StyleSheet.create({
     maxWidth: 760,
     alignSelf: 'center',
     paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.xl,
+    paddingTop: 28,
     paddingBottom: SPACING.xxl,
     alignItems: 'center',
   },
   celebrationBox: {
     alignItems: 'center',
     marginBottom: SPACING.lg,
+    maxWidth: 520,
   },
   trophyCircle: {
     width: 80,
@@ -1036,7 +1072,7 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: '#F0D8DA',
     marginBottom: SPACING.md,
     ...SHADOWS.sm,
   },
@@ -1077,14 +1113,15 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.surface,
     borderRadius: 16,
-    padding: SPACING.md,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: 8,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: COLORS.border,
     ...SHADOWS.sm,
   },
   resultsStatVal: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '900',
     color: COLORS.dark,
   },

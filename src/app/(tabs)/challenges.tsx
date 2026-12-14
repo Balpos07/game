@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { Text } from '@/components/AppText';
 import { useRouter } from 'expo-router';
-import { CalendarDays, CheckCircle2, Lock, Sparkles, Target } from 'lucide-react-native';
+import { CalendarDays, CheckCircle2, ChevronRight, Lock, Target } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
@@ -97,7 +97,7 @@ export default function ChallengesScreen() {
             <Text style={styles.featuredTitle}>Five-question sprint</Text>
             <Text style={styles.featuredDescription}>A fresh mixed round worth +10 XP on completion.</Text>
           </View>
-          <Sparkles size={20} color={COLORS.white} />
+          <ChevronRight size={20} color={COLORS.white} />
         </TouchableOpacity>
 
         <View style={styles.section}>
