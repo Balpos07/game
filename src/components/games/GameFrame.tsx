@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { Text } from '@/components/AppText';
-import { ArrowLeft, Share2, Swords } from 'lucide-react-native';
+import { ArrowLeft, RotateCcw, Share2, Swords } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { COLORS, SPACING } from '@/constants/theme';
@@ -44,7 +44,7 @@ export function GameFrame({ title, subtitle, current, total, score, children }: 
           <Text style={styles.topTitle}>{title}</Text>
           <Text style={styles.topSubtitle}>{subtitle}</Text>
         </View>
-        <View style={styles.scoreBadge}>
+        <View style={styles.scoreBadge} accessibilityLabel={`Score ${score.toLocaleString()}`}>
           <Text style={styles.scoreBadgeText}>{score}</Text>
         </View>
       </View>
@@ -53,7 +53,11 @@ export function GameFrame({ title, subtitle, current, total, score, children }: 
           <Text style={styles.progressText}>ROUND {Math.min(current, total)} OF {total}</Text>
           <Text style={styles.progressText}>{Math.round((Math.min(current, total) / total) * 100)}%</Text>
         </View>
-        <View style={styles.progressTrack}>
+        <View
+          accessibilityRole="progressbar"
+          accessibilityValue={{ min: 0, max: total, now: Math.min(current, total), text: `Round ${Math.min(current, total)} of ${total}` }}
+          style={styles.progressTrack}
+        >
           <View style={[styles.progressFill, { width: `${(Math.min(current, total) / total) * 100}%` }]} />
         </View>
       </View>
@@ -166,6 +170,7 @@ export function GameSummary({
   const router = useRouter();
   const { user } = useAuth();
   const [shareError, setShareError] = useState<string | null>(null);
+  const isCompletedRound = Boolean(onReplay);
 
   const shareScore = async () => {
     const text = challengeId
@@ -190,17 +195,19 @@ export function GameSummary({
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.summaryContent}>
-        <View style={styles.summaryMark}>
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.summaryMark}>
           <Text style={styles.summaryEmoji}>✨</Text>
         </View>
-        <Text style={styles.summaryTitle}>{title}</Text>
+        <Text accessibilityRole="header" style={styles.summaryTitle}>{title}</Text>
         <Text style={styles.summaryMessage}>{message}</Text>
-        <View style={styles.summaryCard}>
-          <Text style={styles.summaryLabel}>YOUR SCORE</Text>
-          <Text style={styles.summaryScore}>{score}</Text>
-          <Text style={styles.summaryXp}>+{xp} Play Along XP</Text>
-        </View>
-        {correct !== undefined && total !== undefined && total > 0 && (
+        {isCompletedRound && (
+          <View style={styles.summaryCard} accessibilityLabel={`Your score: ${score.toLocaleString()}. You earned ${xp} Play Along XP.`}>
+            <Text style={styles.summaryLabel}>YOUR SCORE</Text>
+            <Text style={styles.summaryScore}>{score.toLocaleString()}</Text>
+            <Text style={styles.summaryXp}>+{xp} Play Along XP</Text>
+          </View>
+        )}
+        {isCompletedRound && correct !== undefined && total !== undefined && total > 0 && (
           <View style={styles.summaryStats}>
             <Text style={styles.summaryStat}>{correct} / {total} correct</Text>
             <Text style={styles.summaryStat}>{Math.round((correct / total) * 100)}% accuracy</Text>
@@ -214,24 +221,33 @@ export function GameSummary({
             submissionError={challengeScoreSync?.status === 'error'}
           />
         )}
-        <TouchableOpacity accessibilityRole="button" style={styles.challengeButton} onPress={openFriendChallenge}>
-          <Swords size={17} color={COLORS.white} />
-          <Text style={styles.challengeButtonText}>
-            {user && !user.isAnonymous ? 'Challenge a friend' : 'Create an account to challenge friends'}
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" style={styles.shareButton} onPress={shareScore}>
-          <Share2 size={16} color={COLORS.blueDark} />
-          <Text style={styles.shareText}>{challengeId ? 'Share challenge result' : 'Share your score'}</Text>
-        </TouchableOpacity>
-        {shareError && <Text accessibilityRole="alert" style={styles.challengeError}>{shareError}</Text>}
-        {onReplay && (
-          <TouchableOpacity accessibilityRole="button" style={styles.replayButton} onPress={onReplay}>
-            <Text style={styles.replayText}>Play again</Text>
-          </TouchableOpacity>
+        {isCompletedRound && (
+          <>
+            <TouchableOpacity accessibilityRole="button" style={styles.replayButton} onPress={onReplay}>
+              <RotateCcw size={17} color={COLORS.white} />
+              <Text style={styles.replayText}>Play Again</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityHint={user && !user.isAnonymous ? 'Opens friend challenge setup' : 'Opens account creation'}
+              style={styles.challengeButton}
+              onPress={openFriendChallenge}
+            >
+              <Swords size={17} color={COLORS.primaryDark} />
+              <Text style={styles.challengeButtonText}>
+                {user && !user.isAnonymous ? 'Challenge a Friend' : 'Create an Account to Challenge Friends'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" style={styles.shareButton} onPress={shareScore}>
+              <Share2 size={16} color={COLORS.blueDark} />
+              <Text style={styles.shareText}>{challengeId ? 'Share Challenge Result' : 'Share Your Score'}</Text>
+            </TouchableOpacity>
+            {shareError && <Text accessibilityRole="alert" style={styles.challengeError}>{shareError}</Text>}
+          </>
         )}
         <TouchableOpacity
           accessibilityRole="button"
+          accessibilityLabel={isCompletedRound ? 'Back to Games' : 'Return to the game library'}
           style={styles.homeButton}
           onPress={() => router.replace('/(tabs)/games')}
         >
@@ -321,7 +337,7 @@ const styles = StyleSheet.create({
   challengeScore: { color: COLORS.dark, fontSize: 11, fontWeight: '900' },
   shareButton: {
     width: '100%',
-    minHeight: 42,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -336,20 +352,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: SPACING.sm,
-    backgroundColor: COLORS.primary,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: 14,
   },
-  challengeButtonText: { color: COLORS.white, fontSize: 13, fontWeight: '900' },
+  challengeButtonText: { color: COLORS.primaryDark, fontSize: 13, fontWeight: '900', textAlign: 'center', flexShrink: 1 },
   shareText: { color: COLORS.blueDark, fontSize: 12, fontWeight: '900' },
   replayButton: {
     width: '100%',
     minHeight: 48,
+    flexDirection: 'row',
+    gap: SPACING.sm,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.primary,
     borderRadius: 14,
   },
   replayText: { color: COLORS.white, fontSize: 14, fontWeight: '900' },
-  homeButton: { minHeight: 42, justifyContent: 'center', paddingHorizontal: SPACING.lg },
+  homeButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: SPACING.lg },
   homeText: { color: COLORS.gray, fontSize: 13, fontWeight: '800' },
 });

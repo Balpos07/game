@@ -22,7 +22,9 @@ import {
   LogIn,
   Play,
   Sparkles,
+  Swords,
   Trophy,
+  X,
 } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { FadeInView } from '@/components/FadeInView';
@@ -33,9 +35,11 @@ import { useQuestionBank } from '@/hooks/useQuestionBank';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
 import { XP_PER_LEVEL } from '@/lib/playerProgress';
 import { getFirebaseDb } from '@/lib/firebase';
+import { storage } from '@/lib/storage';
 import { useQuizStore } from '@/store/useQuizStore';
 
 type LeaderboardPreview = { id: string; name: string; score: number };
+const FIRST_PLAY_GUIDE_KEY = 'play-along-first-play-guide-dismissed';
 
 function getDailyGame(): GameDefinition {
   const choices = GAME_CATALOG.filter(game => game.available && game.id !== 'trivia-sprint');
@@ -60,6 +64,7 @@ export default function PlayScreen() {
   const [leaders, setLeaders] = useState<LeaderboardPreview[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(true);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+  const [showFirstPlayGuide, setShowFirstPlayGuide] = useState(false);
 
   const dailyGame = useMemo(getDailyGame, []);
   const level = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
@@ -68,6 +73,16 @@ export default function PlayScreen() {
   const recentGame = progress.gameHistory[0];
   const categoryHighlight = Object.entries(progress.categoryStats)
     .sort((left, right) => right[1].gamesPlayed - left[1].gamesPlayed)[0];
+
+  useEffect(() => {
+    let active = true;
+    storage.getItem(FIRST_PLAY_GUIDE_KEY).then(value => {
+      if (active) setShowFirstPlayGuide(value !== 'true');
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const db = getFirebaseDb();
@@ -115,6 +130,11 @@ export default function PlayScreen() {
       return;
     }
     router.push({ pathname: '/games/[mode]', params: { mode: gameId } });
+  };
+
+  const dismissFirstPlayGuide = () => {
+    setShowFirstPlayGuide(false);
+    void storage.setItem(FIRST_PLAY_GUIDE_KEY, 'true');
   };
 
   const suggestedGames = GAME_CATALOG
@@ -206,6 +226,52 @@ export default function PlayScreen() {
           </View>
         </FadeInView>
 
+        {showFirstPlayGuide && progress.gamesPlayed === 0 && (
+          <View style={styles.firstPlayGuide}>
+            <View style={styles.guideHeader}>
+              <View style={styles.guideTitleWrap}>
+                <View style={styles.guideIcon}><Sparkles size={16} color={COLORS.primaryDark} /></View>
+                <Text style={styles.guideTitle}>Your first round, made simple</Text>
+              </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss first-play guide"
+                hitSlop={8}
+                style={styles.guideDismiss}
+                onPress={dismissFirstPlayGuide}
+              >
+                <X size={17} color={COLORS.gray} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.guideDescription}>
+              Pick a game, finish a round to earn XP, then invite a friend to play the same prompts.
+            </Text>
+            <View style={styles.guideSteps}>
+              <View style={styles.guideStep}>
+                <View style={styles.guideStepIcon}><Gamepad2 size={16} color={COLORS.blueDark} /></View>
+                <Text style={styles.guideStepText}>Choose a game</Text>
+              </View>
+              <View style={styles.guideStep}>
+                <View style={styles.guideStepIcon}><Flame size={16} color={COLORS.orange} /></View>
+                <Text style={styles.guideStepText}>Play to build progress</Text>
+              </View>
+              <View style={styles.guideStep}>
+                <View style={styles.guideStepIcon}><Swords size={16} color={COLORS.primaryDark} /></View>
+                <Text style={styles.guideStepText}>Challenge a friend</Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityHint="Opens the game library"
+              style={styles.guideButton}
+              onPress={() => router.push('/(tabs)/games')}
+            >
+              <Text style={styles.guideButtonText}>Browse games</Text>
+              <ChevronRight size={17} color={COLORS.white} />
+            </TouchableOpacity>
+          </View>
+        )}
+
         <View style={styles.sectionHeading}>
           <View>
             <Text style={styles.sectionTitle}>Pick your game</Text>
@@ -219,6 +285,7 @@ export default function PlayScreen() {
           {suggestedGames.map(game => (
             <TouchableOpacity
               accessibilityRole="button"
+              accessibilityLabel={`Play ${game.title}`}
               key={game.id}
               style={styles.gameRow}
               onPress={() => playGame(game.id)}
@@ -348,6 +415,19 @@ const styles = StyleSheet.create({
   heroArtworkRing: { position: 'absolute', width: 68, height: 68, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(23,26,36,0.12)' },
   heroEmoji: { fontSize: 45, transform: [{ rotate: '-4deg' }] },
   heroArtworkSparkle: { position: 'absolute', top: -5, right: -5, width: 26, height: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.white, borderRadius: 13 },
+  firstPlayGuide: { backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 20, padding: SPACING.md, gap: SPACING.sm, ...SHADOWS.sm },
+  guideHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm },
+  guideTitleWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  guideIcon: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 11 },
+  guideTitle: { flex: 1, color: COLORS.dark, fontSize: 14, fontWeight: '900' },
+  guideDismiss: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: COLORS.background },
+  guideDescription: { color: COLORS.gray, fontSize: 12, lineHeight: 18 },
+  guideSteps: { gap: 7, paddingVertical: 2 },
+  guideStep: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  guideStepIcon: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.background, borderRadius: 9 },
+  guideStepText: { color: COLORS.dark, fontSize: 12, fontWeight: '700' },
+  guideButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: COLORS.primary, borderRadius: 13, marginTop: 2 },
+  guideButtonText: { color: COLORS.white, fontSize: 13, fontWeight: '900' },
   levelTrack: { height: 7, marginTop: 18, backgroundColor: '#343844', borderRadius: 7, overflow: 'hidden' },
   levelFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 7 },
   levelProgress: { marginTop: 7, color: '#C8CBD3', fontSize: 11, fontWeight: '700' },

@@ -100,6 +100,7 @@ export default function QuizScreen() {
   const [scoreSubmitted, setScoreSubmitted] = useState(false);
   const [submittingScore, setSubmittingScore] = useState(false);
   const [scoreSubmissionError, setScoreSubmissionError] = useState<string | null>(null);
+  const [shareError, setShareError] = useState<string | null>(null);
   const [earnedPointsDisplay, setEarnedPointsDisplay] = useState<number | null>(null);
 
   // Rewards state
@@ -305,14 +306,15 @@ export default function QuizScreen() {
 
   const handleShareScore = async () => {
     playClick();
+    setShareError(null);
     try {
       await Share.share({
         message: competition
           ? `I scored ${score.toLocaleString()} points with a streak of ${bestStreak} in my THE UNPACKING: Play Along friend challenge. Use code ${competition.shareCode} to play the same questions.`
           : `I scored ${score.toLocaleString()} points with a streak of ${bestStreak} in THE UNPACKING: Play Along. Can you beat my score?`,
       });
-    } catch {
-      // ignore
+    } catch (error) {
+      setShareError(error instanceof Error ? error.message : 'Could not share your score.');
     }
   };
 
@@ -338,7 +340,7 @@ export default function QuizScreen() {
         <ConfettiOverlay active={isWin} />
         <ScrollView contentContainerStyle={styles.resultsContent} showsVerticalScrollIndicator={false}>
           {/* Header celebration */}
-          <View style={styles.celebrationBox}>
+          <View style={styles.celebrationBox} accessibilityLabel="Round complete">
             <View style={styles.trophyCircle}>
               <Text style={styles.trophyEmoji}>{isWin ? '🏆' : '🎯'}</Text>
             </View>
@@ -415,28 +417,31 @@ export default function QuizScreen() {
 
           {/* Actions */}
           <View style={styles.resultsActionGroup}>
-            <TouchableOpacity style={styles.primaryActionBtn} onPress={handlePlayAgain} activeOpacity={0.85}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Play another round" style={styles.primaryActionBtn} onPress={handlePlayAgain} activeOpacity={0.85}>
               <RotateCcw size={18} color={COLORS.white} />
               <Text style={styles.primaryActionBtnText}>Play Again</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityHint={user && !user.isAnonymous ? 'Opens friend challenge setup' : 'Opens account creation'}
               style={styles.secondaryActionBtn}
               onPress={openFriendChallenge}
               activeOpacity={0.85}
             >
               <Swords size={18} color={COLORS.primaryDark} />
               <Text style={styles.secondaryActionBtnText}>
-                {user && !user.isAnonymous ? 'Challenge a Friend' : 'Sign in to challenge friends'}
+                {user && !user.isAnonymous ? 'Challenge a Friend' : 'Create an Account to Challenge Friends'}
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.shareBtn} onPress={handleShareScore} activeOpacity={0.85}>
+            <TouchableOpacity accessibilityRole="button" style={styles.shareBtn} onPress={handleShareScore} activeOpacity={0.85}>
               <Share2 size={18} color={COLORS.blue} />
-              <Text style={styles.shareBtnText}>Share Score</Text>
+              <Text style={styles.shareBtnText}>Share Your Score</Text>
             </TouchableOpacity>
+            {shareError && <Text accessibilityRole="alert" style={styles.shareErrorText}>{shareError}</Text>}
 
-            <TouchableOpacity style={styles.homeBtn} onPress={handleExitQuiz} activeOpacity={0.85}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Return to Home" style={styles.homeBtn} onPress={handleExitQuiz} activeOpacity={0.85}>
               <Home size={18} color={COLORS.gray} />
               <Text style={styles.homeBtnText}>Back to Home</Text>
             </TouchableOpacity>
@@ -457,7 +462,7 @@ export default function QuizScreen() {
     <SafeAreaView style={styles.safeArea}>
       {/* Top Bar */}
       <View style={styles.topBar}>
-        <TouchableOpacity style={styles.exitBtn} onPress={handleExitQuiz} accessibilityLabel="Exit Quiz">
+        <TouchableOpacity accessibilityRole="button" style={styles.exitBtn} onPress={handleExitQuiz} accessibilityLabel="Exit Quiz">
           <X size={20} color={COLORS.dark} />
         </TouchableOpacity>
 
@@ -501,6 +506,9 @@ export default function QuizScreen() {
         {/* Lifelines Bar */}
         <View style={styles.lifelinesRow}>
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={lifelines.fiftyFiftyUsed ? 'Fifty-fifty lifeline already used' : 'Use fifty-fifty lifeline'}
+            accessibilityState={{ disabled: lifelines.fiftyFiftyUsed || isAnswered }}
             style={[
               styles.lifelineBtn,
               lifelines.fiftyFiftyUsed && styles.lifelineBtnUsed,
@@ -515,6 +523,9 @@ export default function QuizScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={lifelines.addTimeUsed ? 'Extra time lifeline already used' : 'Add 15 seconds to the timer'}
+            accessibilityState={{ disabled: lifelines.addTimeUsed || isAnswered }}
             style={[
               styles.lifelineBtn,
               lifelines.addTimeUsed && styles.lifelineBtnUsed,
@@ -569,6 +580,9 @@ export default function QuizScreen() {
             return (
               <TouchableOpacity
                 key={index}
+                accessibilityRole="button"
+                accessibilityLabel={`Option ${OPTION_LABELS[index]}: ${option}${isAnswered && isCorrect ? ', correct answer' : isWrong ? ', incorrect answer' : ''}`}
+                accessibilityState={{ selected: isSelected, disabled: isAnswered || isEliminated }}
                 style={[
                   styles.optionCard,
                   isAnswered && isCorrect && styles.optionCorrect,
@@ -635,7 +649,7 @@ export default function QuizScreen() {
               <Text style={styles.explanationBody}>{currentQuestion.explanation}</Text>
             ) : null}
 
-            <TouchableOpacity style={styles.nextBtn} onPress={handleNext} activeOpacity={0.85}>
+            <TouchableOpacity accessibilityRole="button" style={styles.nextBtn} onPress={handleNext} activeOpacity={0.85}>
               <Text style={styles.nextBtnText}>
                 {currentQuestionIndex + 1 >= totalQuestions ? 'View Results' : 'Next Question'}
               </Text>
@@ -1145,6 +1159,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: COLORS.blue,
+  },
+  shareErrorText: {
+    color: COLORS.redDark,
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: 'center',
   },
   homeBtn: {
     flexDirection: 'row',

@@ -86,6 +86,7 @@ export default function CompeteScreen() {
   const [joinCode, setJoinCode] = useState('');
   const [challengeLoading, setChallengeLoading] = useState(false);
   const [challengeError, setChallengeError] = useState<string | null>(null);
+  const [challengeErrorTarget, setChallengeErrorTarget] = useState<'create' | 'join' | null>(null);
   const [createdChallenge, setCreatedChallenge] = useState<CreatedChallenge | null>(null);
   const [selectedGameId, setSelectedGameId] = useState<ChallengeGameId>('trivia-sprint');
   const challengeGames = CHALLENGE_GAME_IDS
@@ -150,11 +151,13 @@ export default function CompeteScreen() {
       playClick();
       setChallengeLoading(true);
       setChallengeError(null);
+      setChallengeErrorTarget(null);
       const itemIds = chooseChallengeItems(selectedGameId, questionBank);
       const res = await createFriendChallenge(user.uid, selectedGameId, itemIds);
       setCreatedChallenge(res);
     } catch (err: unknown) {
       setChallengeError(err instanceof Error ? err.message : 'Could not create challenge');
+      setChallengeErrorTarget('create');
     } finally {
       setChallengeLoading(false);
     }
@@ -167,8 +170,10 @@ export default function CompeteScreen() {
         message: `Join my ${title} friend challenge in THE UNPACKING: Play Along. Enter code ${code} to play the same prompts.`,
       });
       setChallengeError(null);
+      setChallengeErrorTarget(null);
     } catch (error) {
       setChallengeError(error instanceof Error ? error.message : 'Could not share the challenge code.');
+      setChallengeErrorTarget('create');
     }
   };
 
@@ -180,6 +185,7 @@ export default function CompeteScreen() {
         .filter((question): question is (typeof questionBank)[number] => Boolean(question));
       if (selectedQuestions.length !== challenge.itemIds.length) {
         setChallengeError('Some trivia prompts for this challenge are not available on this device.');
+        setChallengeErrorTarget('create');
         return;
       }
       startQuiz(selectedQuestions);
@@ -208,7 +214,9 @@ export default function CompeteScreen() {
       playClick();
       setChallengeLoading(true);
       setChallengeError(null);
-      const res = await joinFriendChallenge(user.uid, joinCode.trim());
+      setChallengeErrorTarget(null);
+      const code = joinCode.trim().toUpperCase();
+      const res = await joinFriendChallenge(user.uid, code);
       if (res.gameId === 'trivia-sprint') {
         const questionsById = new Map(questionBank.map(question => [question.id, question]));
         const selectedQuestions = res.itemIds
@@ -218,7 +226,7 @@ export default function CompeteScreen() {
           throw new Error('Some trivia prompts for this challenge are not available on this device.');
         }
         startQuiz(selectedQuestions);
-        setCompetition({ challengeId: res.challengeId, shareCode: joinCode.trim().toUpperCase() });
+        setCompetition({ challengeId: res.challengeId, shareCode: code });
         router.push('/quiz');
       } else {
         router.push({
@@ -232,6 +240,7 @@ export default function CompeteScreen() {
       }
     } catch (err: unknown) {
       setChallengeError(err instanceof Error ? err.message : 'Could not join challenge');
+      setChallengeErrorTarget('join');
     } finally {
       setChallengeLoading(false);
     }
@@ -243,6 +252,8 @@ export default function CompeteScreen() {
         <Text style={styles.headerTitle}>Competition &amp; Ranks</Text>
         <View style={styles.tabSwitcher}>
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: activeTab === 'leaderboard' }}
             style={[styles.tabButton, activeTab === 'leaderboard' && styles.tabButtonActive]}
             onPress={() => {
               playClick();
@@ -256,6 +267,8 @@ export default function CompeteScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: activeTab === 'challenge' }}
             style={[styles.tabButton, activeTab === 'challenge' && styles.tabButtonActive]}
             onPress={() => {
               playClick();
@@ -282,6 +295,9 @@ export default function CompeteScreen() {
               {(['today', 'week', 'month', 'all'] as const).map(p => (
                 <TouchableOpacity
                   key={p}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: period === p }}
+                  accessibilityLabel={`Show ${p} leaderboard`}
                   style={[styles.periodPill, period === p && styles.periodPillActive]}
                   onPress={() => {
                     playClick();
@@ -404,6 +420,15 @@ export default function CompeteScreen() {
                 </TouchableOpacity>
               </View>
             )}
+            {challengeError && (
+              <View accessibilityRole="alert" style={styles.errorBox}>
+                <AlertCircle size={16} color={COLORS.red} />
+                <Text style={styles.errorText}>
+                  {challengeErrorTarget === 'join' ? 'Could not join this challenge: ' : 'Challenge update: '}
+                  {challengeError}
+                </Text>
+              </View>
+            )}
             {/* Create Challenge */}
             <View style={styles.card}>
               <View style={styles.cardHeader}>
@@ -411,7 +436,7 @@ export default function CompeteScreen() {
                 <Text style={styles.cardTitle}>Create a Friend Challenge</Text>
               </View>
               <Text style={styles.cardDesc}>
-                Choose any game mode. Your friends get the same prompts, and you can compare results afterward.
+                Choose a game and share its code. Your friend enters it below to play the same prompts.
               </Text>
 
               {createdChallenge ? (
@@ -420,12 +445,20 @@ export default function CompeteScreen() {
                     {GAME_CATALOG.find(game => game.id === createdChallenge.gameId)?.title ?? 'Friend challenge'}
                   </Text>
                   <Text style={styles.codeLabel}>YOUR CHALLENGE CODE</Text>
-                  <Text selectable style={styles.codeText}>{createdChallenge.code}</Text>
+                  <Text
+                    selectable
+                    accessibilityLabel={`Challenge code ${createdChallenge.code.split('').join(' ')}`}
+                    style={styles.codeText}
+                  >
+                    {createdChallenge.code}
+                  </Text>
                   <Text style={styles.codeHint}>
                     Share this code with a friend. They can enter it under Join a Friend Challenge. Valid until {new Date(createdChallenge.expiresAt).toLocaleDateString()}.
                   </Text>
                   <TouchableOpacity
+                    accessibilityRole="button"
                     style={styles.shareCodeBtn}
+                    accessibilityHint="Opens the device share menu with the code and instructions"
                     onPress={() => handleShareChallenge(createdChallenge.code)}
                   >
                     <Share2 size={16} color="#FFFFFF" />
@@ -433,6 +466,7 @@ export default function CompeteScreen() {
                   </TouchableOpacity>
                   <TouchableOpacity
                     accessibilityRole="button"
+                    accessibilityLabel="Play the same prompts as your friend"
                     style={styles.playChallengeBtn}
                     onPress={() => playChallenge(createdChallenge)}
                   >
@@ -440,6 +474,7 @@ export default function CompeteScreen() {
                   </TouchableOpacity>
                   <TouchableOpacity
                     accessibilityRole="button"
+                    accessibilityLabel="Create another friend challenge"
                     onPress={() => setCreatedChallenge(null)}
                   >
                     <Text style={styles.newChallengeText}>Create another challenge</Text>
@@ -453,6 +488,7 @@ export default function CompeteScreen() {
                       <TouchableOpacity
                         key={game.id}
                         accessibilityRole="button"
+                        accessibilityLabel={`Select ${game.title} for the challenge`}
                         accessibilityState={{ selected: selectedGameId === game.id }}
                         style={[styles.gameChoice, selectedGameId === game.id && styles.gameChoiceSelected]}
                         onPress={() => setSelectedGameId(game.id as ChallengeGameId)}
@@ -466,12 +502,17 @@ export default function CompeteScreen() {
                   </ScrollView>
                   <Text style={styles.selectedGameDesc}>{selectedGame?.description}</Text>
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: challengeLoading }}
                     style={styles.createBtn}
                     onPress={handleCreateChallenge}
                     disabled={challengeLoading}
                   >
                     {challengeLoading ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <>
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                        <Text style={styles.createBtnText}>Creating challenge…</Text>
+                      </>
                     ) : (
                       <>
                         <Sparkles size={16} color="#FFFFFF" />
@@ -495,30 +536,39 @@ export default function CompeteScreen() {
 
               <TextInput
                 accessibilityLabel="Friend challenge code"
+                accessibilityHint="Enter the 20-character code shared by your friend."
                 style={styles.input}
                 placeholder="Enter challenge code"
                 placeholderTextColor="#94A3B8"
                 value={joinCode}
-                onChangeText={setJoinCode}
+                onChangeText={value => {
+                  setJoinCode(value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20));
+                  setChallengeError(null);
+                  setChallengeErrorTarget(null);
+                }}
                 autoCapitalize="characters"
                 autoCorrect={false}
                 maxLength={20}
+                returnKeyType="go"
+                onSubmitEditing={handleJoinChallenge}
               />
-
-              {challengeError && (
-                <View style={styles.errorBox}>
-                  <AlertCircle size={14} color={COLORS.red} />
-                  <Text style={styles.errorText}>{challengeError}</Text>
-                </View>
-              )}
+              <View style={styles.codeInputMeta}>
+                <Text style={styles.codeInputHint}>Use the 20-character code from your friend.</Text>
+                <Text style={styles.codeInputCount}>{joinCode.length}/20</Text>
+              </View>
 
               <TouchableOpacity
-                style={[styles.joinBtn, !joinCode.trim() && { opacity: 0.5 }]}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: challengeLoading || joinCode.length !== 20 }}
+                style={[styles.joinBtn, (joinCode.length !== 20 || challengeLoading) && styles.disabledAction]}
                 onPress={handleJoinChallenge}
-                disabled={challengeLoading || !joinCode.trim()}
+                disabled={challengeLoading || joinCode.length !== 20}
               >
                 {challengeLoading ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <View style={styles.joinLoading}>
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <Text style={styles.joinBtnText}>Joining challenge…</Text>
+                  </View>
                 ) : (
                   <Text style={styles.joinBtnText}>Join &amp; Start Challenge</Text>
                 )}
@@ -565,6 +615,7 @@ const styles = StyleSheet.create({
   },
   tabButton: {
     flex: 1,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -608,6 +659,7 @@ const styles = StyleSheet.create({
   },
   periodPill: {
     flex: 1,
+    minHeight: 44,
     paddingVertical: 7,
     alignItems: 'center',
     borderRadius: 12,
@@ -797,7 +849,7 @@ const styles = StyleSheet.create({
   accountGateCopy: { flex: 1, gap: 2 },
   accountGateTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
   accountGateText: { color: COLORS.gray, fontSize: 10, lineHeight: 14 },
-  accountGateButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 10, backgroundColor: COLORS.primary, borderRadius: 11 },
+  accountGateButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: COLORS.primary, borderRadius: 11 },
   accountGateButtonText: { color: COLORS.white, fontSize: 10, fontWeight: '900' },
   card: {
     backgroundColor: COLORS.surface,
@@ -848,6 +900,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: SPACING.sm,
     backgroundColor: COLORS.dark,
+    minHeight: 48,
     paddingVertical: 14,
     borderRadius: 14,
   },
@@ -915,8 +968,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.dark,
   },
+  codeInputMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm },
+  codeInputHint: { flex: 1, color: COLORS.gray, fontSize: 11, lineHeight: 16 },
+  codeInputCount: { color: COLORS.gray, fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  disabledAction: { opacity: 0.55 },
+  joinLoading: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.sm },
   joinBtn: {
     backgroundColor: COLORS.blue,
+    minHeight: 48,
     paddingVertical: 14,
     borderRadius: 14,
     alignItems: 'center',
