@@ -27,6 +27,14 @@ export interface Question {
   time_limit_seconds: number;
 }
 
+export type QuizAnswer = {
+  questionId: string;
+  selectedOptionIndex: number;
+  isCorrect: boolean;
+  responseTimeMs: number;
+  pointsEarned: number;
+};
+
 export interface Lifelines {
   fiftyFiftyUsed: boolean;
   addTimeUsed: boolean;
@@ -48,13 +56,7 @@ export interface QuizState {
   competition: { challengeId: string; shareCode: string } | null;
   run: QuizRun | null;
   lifelines: Lifelines;
-  answers: {
-    questionId: string;
-    selectedOptionIndex: number;
-    isCorrect: boolean;
-    responseTimeMs: number;
-    pointsEarned: number;
-  }[];
+  answers: QuizAnswer[];
   
   // Actions
   startQuiz: (questions: Question[], run?: QuizRun | null) => void;

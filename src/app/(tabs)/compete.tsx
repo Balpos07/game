@@ -9,7 +9,7 @@ import {
   SafeAreaView,
 } from 'react-native';
 import { Text, TextInput } from '@/components/AppText';
-import { Trophy, Users, Swords, Share2, AlertCircle, Check } from 'lucide-react-native';
+import { Trophy, Users, Swords, Share2, AlertCircle, RefreshCw, RotateCcw, Play } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { getFirebaseDb } from '@/lib/firebase';
@@ -25,7 +25,14 @@ import { BIBLICAL_STATEMENTS } from '@/data/is-it-biblical';
 import { SCRIPTURE_COMPLETIONS } from '@/data/complete-scripture';
 import { DEBATE_PROMPTS, EXPLAIN_TOPICS, NO_YES_NO_PROMPTS, WHAT_WOULD_YOU_DO_PROMPTS } from '@/data/reflection-games';
 import { WHO_AM_I_CHARACTERS } from '@/data/who-am-i';
-import { CHALLENGE_GAME_IDS, createFriendChallenge, joinFriendChallenge, type ChallengeGameId } from '@/lib/gameServices';
+import {
+  CHALLENGE_GAME_IDS,
+  createFriendChallenge,
+  getRecentFriendChallenges,
+  joinFriendChallenge,
+  type ChallengeGameId,
+  type RecentFriendChallenge,
+} from '@/lib/gameServices';
 
 type LeaderboardEntry = {
   id: string;
@@ -71,9 +78,9 @@ export default function CompeteScreen() {
   const router = useRouter();
   const { tab } = useLocalSearchParams<{ tab?: string }>();
   const { user } = useAuth();
-  const { playClick, playStreak } = useSoundEffects();
+  const { playClick } = useSoundEffects();
   const { startQuiz, setCompetition } = useQuizStore();
-  const { questions: questionBank } = useQuestionBank();
+  const { questions: questionBank, ready: questionBankReady, error: questionBankError } = useQuestionBank();
 
   const [activeTab, setActiveTab] = useState<'leaderboard' | 'challenge'>(
     tab === 'challenge' ? 'challenge' : 'leaderboard',
@@ -91,6 +98,10 @@ export default function CompeteScreen() {
   const [challengeErrorTarget, setChallengeErrorTarget] = useState<'create' | 'join' | null>(null);
   const [createdChallenge, setCreatedChallenge] = useState<CreatedChallenge | null>(null);
   const [selectedGameId, setSelectedGameId] = useState<ChallengeGameId>('trivia-sprint');
+  const [recentChallenges, setRecentChallenges] = useState<RecentFriendChallenge[]>([]);
+  const [recentChallengesLoading, setRecentChallengesLoading] = useState(false);
+  const [recentChallengesError, setRecentChallengesError] = useState<string | null>(null);
+  const [recentChallengesRetry, setRecentChallengesRetry] = useState(0);
   const challengeGames = CHALLENGE_GAME_IDS
     .map(id => GAME_CATALOG.find(game => game.id === id))
     .filter((game): game is (typeof GAME_CATALOG)[number] => Boolean(game));
@@ -133,6 +144,34 @@ export default function CompeteScreen() {
     return () => unsub();
   }, [leaderboardRetry]);
 
+  useEffect(() => {
+    const uid = user?.uid;
+    if (activeTab !== 'challenge' || !uid || user?.isAnonymous) {
+      setRecentChallenges([]);
+      setRecentChallengesLoading(false);
+      setRecentChallengesError(null);
+      return undefined;
+    }
+
+    let active = true;
+    setRecentChallengesLoading(true);
+    setRecentChallengesError(null);
+    getRecentFriendChallenges(uid).then(challenges => {
+      if (active) setRecentChallenges(challenges);
+    }).catch((error: unknown) => {
+      console.warn('Could not load recent friend challenges:', error);
+      if (active) {
+        setRecentChallengesError(error instanceof Error
+          ? error.message
+          : 'Recent friend challenges could not be loaded.');
+      }
+    }).finally(() => {
+      if (active) setRecentChallengesLoading(false);
+    });
+
+    return () => { active = false; };
+  }, [activeTab, user?.uid, user?.isAnonymous, recentChallengesRetry]);
+
   const periodStart = (() => {
     const now = new Date();
     if (period === 'today') return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -161,8 +200,31 @@ export default function CompeteScreen() {
       const itemIds = chooseChallengeItems(selectedGameId, questionBank);
       const res = await createFriendChallenge(user.uid, selectedGameId, itemIds);
       setCreatedChallenge(res);
+      setRecentChallengesRetry(retry => retry + 1);
     } catch (err: unknown) {
       setChallengeError(err instanceof Error ? err.message : 'Could not create challenge');
+      setChallengeErrorTarget('create');
+    } finally {
+      setChallengeLoading(false);
+    }
+  };
+
+  const handleRematch = async (challenge: RecentFriendChallenge) => {
+    if (requiresAccount) {
+      openAccount();
+      return;
+    }
+    try {
+      playClick();
+      setChallengeLoading(true);
+      setChallengeError(null);
+      setChallengeErrorTarget(null);
+      const rematch = await createFriendChallenge(user.uid, challenge.gameId, challenge.itemIds);
+      setSelectedGameId(challenge.gameId);
+      setCreatedChallenge(rematch);
+      setRecentChallengesRetry(retry => retry + 1);
+    } catch (error: unknown) {
+      setChallengeError(error instanceof Error ? error.message : 'Could not create a rematch.');
       setChallengeErrorTarget('create');
     } finally {
       setChallengeLoading(false);
@@ -303,6 +365,14 @@ export default function CompeteScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {activeTab === 'challenge' && questionBankError && (
+          <View accessibilityRole="alert" style={styles.questionBankNotice}>
+            <AlertCircle size={16} color={COLORS.blueDark} />
+            <Text style={styles.questionBankNoticeText}>
+              Online prompts are unavailable. Friend challenges can still use the built-in question pack.
+            </Text>
+          </View>
+        )}
         {activeTab === 'leaderboard' ? (
           <>
             <View style={styles.periodHeader}>
@@ -338,7 +408,11 @@ export default function CompeteScreen() {
             </View>
 
             {loading ? (
-              <View style={styles.centerBox}>
+              <View
+                accessibilityRole="progressbar"
+                accessibilityLabel="Loading leaderboard"
+                style={styles.centerBox}
+              >
                 <ActivityIndicator size="large" color={COLORS.primaryDark} />
                 <Text style={styles.loadingText}>Loading top trivia players...</Text>
               </View>
@@ -349,6 +423,7 @@ export default function CompeteScreen() {
                 <Text style={styles.emptySubtitle}>{leaderboardError}</Text>
                 <TouchableOpacity
                   accessibilityRole="button"
+                  accessibilityLabel="Retry loading the leaderboard"
                   style={styles.playNowBtn}
                   onPress={() => setLeaderboardRetry(count => count + 1)}
                 >
@@ -478,6 +553,102 @@ export default function CompeteScreen() {
                 </Text>
               </View>
             )}
+            {!requiresAccount && (
+              <View style={styles.recentChallengesCard}>
+                <View style={styles.recentChallengesHeader}>
+                  <Text style={styles.recentChallengesTitle}>Recent friend challenges</Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Refresh recent friend challenges"
+                    style={styles.recentChallengesRetry}
+                    onPress={() => setRecentChallengesRetry(retry => retry + 1)}
+                    disabled={recentChallengesLoading}
+                  >
+                    <RefreshCw size={15} color={COLORS.primaryDark} />
+                  </TouchableOpacity>
+                </View>
+                {recentChallengesLoading ? (
+                  <View
+                    accessibilityRole="progressbar"
+                    accessibilityLabel="Loading recent friend challenges"
+                    style={styles.recentChallengesStatus}
+                  >
+                    <ActivityIndicator size="small" color={COLORS.primaryDark} />
+                    <Text style={styles.recentChallengesMessage}>Loading your challenge history…</Text>
+                  </View>
+                ) : recentChallengesError ? (
+                  <View accessibilityRole="alert" style={styles.recentChallengesStatus}>
+                    <Text style={styles.recentChallengesMessage}>{recentChallengesError}</Text>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      style={styles.recentChallengesRetryButton}
+                      onPress={() => setRecentChallengesRetry(retry => retry + 1)}
+                    >
+                      <Text style={styles.recentChallengesRetryText}>Try again</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : recentChallenges.length === 0 ? (
+                  <Text style={styles.recentChallengesMessage}>
+                    Your accepted friend challenges and results will appear here.
+                  </Text>
+                ) : (
+                  recentChallenges.map(challenge => {
+                    const ownScore = challenge.scores.find(score => score.uid === user?.uid);
+                    const opponentScores = challenge.scores.filter(score => score.uid !== user?.uid);
+                    const topOpponent = opponentScores[0];
+                    const isExpired = challenge.expiresAt <= Date.now();
+                    const status = ownScore
+                      ? topOpponent ? 'Friend has played' : 'Waiting for a friend'
+                      : isExpired ? 'Expired · no score' : 'Ready when you are';
+                    const canPlayExistingChallenge = !ownScore && !isExpired;
+                    const challengeActionLabel = canPlayExistingChallenge ? 'Play challenge' : 'Rematch';
+
+                    return (
+                      <View key={challenge.challengeId} style={styles.recentChallengeRow}>
+                        <View style={styles.recentChallengeCopy}>
+                          <Text style={styles.recentChallengeTitle}>
+                            {GAME_CATALOG.find(game => game.id === challenge.gameId)?.title ?? 'Friend challenge'}
+                          </Text>
+                          <Text style={styles.recentChallengeMeta}>
+                            {new Date(challenge.createdAt).toLocaleDateString()} · {status}
+                          </Text>
+                          {ownScore && (
+                            <Text style={styles.recentChallengeScore}>
+                              You {ownScore.score.toLocaleString()} pts
+                              {topOpponent ? ` · ${topOpponent.name} ${topOpponent.score.toLocaleString()} pts` : ''}
+                            </Text>
+                          )}
+                        </View>
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={`${challengeActionLabel} ${GAME_CATALOG.find(game => game.id === challenge.gameId)?.title ?? 'friend challenge'}`}
+                          style={[styles.rematchButton, challengeLoading && styles.disabledAction]}
+                          onPress={() => {
+                            if (canPlayExistingChallenge) {
+                              playChallenge({
+                                challengeId: challenge.challengeId,
+                                code: challenge.challengeId.toUpperCase(),
+                                gameId: challenge.gameId,
+                                itemIds: challenge.itemIds,
+                                expiresAt: challenge.expiresAt,
+                              });
+                              return;
+                            }
+                            void handleRematch(challenge);
+                          }}
+                          disabled={challengeLoading}
+                        >
+                          {canPlayExistingChallenge
+                            ? <Play size={14} color={COLORS.white} fill={COLORS.white} />
+                            : <RotateCcw size={14} color={COLORS.white} />}
+                          <Text style={styles.rematchButtonText}>{challengeActionLabel}</Text>
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  })
+                )}
+              </View>
+            )}
             {/* Create Challenge */}
             <View style={styles.card}>
               <View style={styles.cardHeader}>
@@ -552,15 +723,20 @@ export default function CompeteScreen() {
                   <Text style={styles.selectedGameDesc}>{selectedGame?.description}</Text>
                   <TouchableOpacity
                     accessibilityRole="button"
-                    accessibilityState={{ disabled: challengeLoading }}
-                    style={styles.createBtn}
+                    accessibilityState={{ disabled: challengeLoading || (selectedGameId === 'trivia-sprint' && !questionBankReady) }}
+                    style={[styles.createBtn, (challengeLoading || (selectedGameId === 'trivia-sprint' && !questionBankReady)) && styles.disabledAction]}
                     onPress={handleCreateChallenge}
-                    disabled={challengeLoading}
+                    disabled={challengeLoading || (selectedGameId === 'trivia-sprint' && !questionBankReady)}
                   >
                     {challengeLoading ? (
                       <>
                         <ActivityIndicator size="small" color="#FFFFFF" />
                         <Text style={styles.createBtnText}>Creating challenge…</Text>
+                      </>
+                    ) : selectedGameId === 'trivia-sprint' && !questionBankReady ? (
+                      <>
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                        <Text style={styles.createBtnText}>Loading prompts…</Text>
                       </>
                     ) : (
                       <>
@@ -1004,6 +1180,52 @@ const styles = StyleSheet.create({
   challengeContainer: {
     gap: SPACING.lg,
   },
+  questionBankNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.sm,
+    padding: SPACING.md,
+    backgroundColor: COLORS.blueLight,
+    borderWidth: 1,
+    borderColor: '#C9DCF8',
+    borderRadius: 14,
+  },
+  questionBankNoticeText: { flex: 1, color: COLORS.blueDark, fontSize: 11, lineHeight: 16 },
+  recentChallengesCard: {
+    gap: SPACING.sm,
+    padding: SPACING.md,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 18,
+  },
+  recentChallengesHeader: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  recentChallengesTitle: { flex: 1, color: COLORS.dark, fontSize: 14, fontWeight: '900' },
+  recentChallengesRetry: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: COLORS.primaryLight },
+  recentChallengesStatus: { alignItems: 'center', gap: SPACING.sm, paddingVertical: SPACING.md },
+  recentChallengesMessage: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
+  recentChallengesRetryButton: { minHeight: 38, justifyContent: 'center', paddingHorizontal: SPACING.md, borderRadius: 10, backgroundColor: COLORS.primaryLight },
+  recentChallengesRetryText: { color: COLORS.primaryDark, fontSize: 11, fontWeight: '900' },
+  recentChallengeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingVertical: SPACING.sm,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderLight,
+  },
+  recentChallengeCopy: { flex: 1, gap: 3 },
+  recentChallengeTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
+  recentChallengeMeta: { color: COLORS.gray, fontSize: 10 },
+  recentChallengeScore: { color: COLORS.blueDark, fontSize: 10, fontWeight: '800' },
+  rematchButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 10, borderRadius: 11, backgroundColor: COLORS.primary },
+  rematchButtonText: { color: COLORS.white, fontSize: 10, fontWeight: '900' },
   accountGate: {
     flexDirection: 'row',
     alignItems: 'center',

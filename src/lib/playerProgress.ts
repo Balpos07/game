@@ -15,6 +15,7 @@ export type GameHistoryEntry = {
   xpEarned: number;
   completedAt: number;
   challengeId?: string;
+  missedQuestionIds?: string[];
 };
 
 export type GameCategoryStats = {
@@ -82,7 +83,11 @@ function isGameHistoryEntry(value: unknown): value is GameHistoryEntry {
     && typeof value.totalQuestions === 'number' && Number.isFinite(value.totalQuestions) && value.totalQuestions >= 0
     && typeof value.xpEarned === 'number' && Number.isFinite(value.xpEarned) && value.xpEarned >= 0
     && typeof value.completedAt === 'number' && Number.isFinite(value.completedAt)
-    && (value.challengeId === undefined || typeof value.challengeId === 'string');
+    && (value.challengeId === undefined || typeof value.challengeId === 'string')
+    && (value.missedQuestionIds === undefined || (
+      Array.isArray(value.missedQuestionIds)
+      && value.missedQuestionIds.every(questionId => typeof questionId === 'string')
+    ));
 }
 
 export function parsePlayerProgress(value: unknown): PlayerProgress {
@@ -163,7 +168,11 @@ export function mergePlayerProgress(local: PlayerProgress, account: PlayerProgre
   const eventProgress = local.completedEventWeek > account.completedEventWeek ? local : account;
   const mergedHistory = new Map<string, GameHistoryEntry>();
   [...local.gameHistory, ...account.gameHistory].forEach(entry => {
-    mergedHistory.set(`${entry.gameId}:${entry.completedAt}:${entry.score}`, entry);
+    const key = `${entry.gameId}:${entry.completedAt}:${entry.score}`;
+    const previous = mergedHistory.get(key);
+    mergedHistory.set(key, previous
+      ? { ...previous, ...entry, missedQuestionIds: entry.missedQuestionIds ?? previous.missedQuestionIds }
+      : entry);
   });
   const gameHistory = [...mergedHistory.values()]
     .sort((a, b) => b.completedAt - a.completedAt)

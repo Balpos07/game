@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -90,6 +91,16 @@ export default function GamesScreen() {
         <Text style={styles.headerSubtitle}>Pick a way to think, play and unpack.</Text>
       </View>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {!ready && !questionError && (
+          <View
+            accessibilityRole="progressbar"
+            accessibilityLabel="Loading the game question pack"
+            style={styles.questionLoading}
+          >
+            <ActivityIndicator size="small" color={COLORS.primaryDark} />
+            <Text style={styles.questionLoadingText}>Getting the game library ready…</Text>
+          </View>
+        )}
         {questionError && (
           <View accessibilityRole="alert" style={styles.questionWarning}>
             <View style={styles.offlineMark}><Text style={styles.offlineMarkText}>✓</Text></View>
@@ -307,6 +318,8 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 24, lineHeight: 30, fontWeight: '900', color: COLORS.dark },
   headerSubtitle: { marginTop: 4, fontSize: 13, color: COLORS.gray, fontWeight: '600' },
   questionWarning: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#F0F8F3', borderWidth: 1, borderColor: '#D5EBDD', borderRadius: 14, padding: 12 },
+  questionLoading: { minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.sm, backgroundColor: COLORS.surface, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border },
+  questionLoadingText: { color: COLORS.gray, fontSize: 11 },
   offlineMark: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: '#DFF1E5', borderRadius: 9 },
   offlineMarkText: { color: COLORS.greenDark, fontSize: 16, fontWeight: '900' },
   warningCopy: { flex: 1, gap: 2 },

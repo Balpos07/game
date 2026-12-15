@@ -30,18 +30,22 @@ import {
   Mail,
   ShieldAlert,
   ImagePlus,
+  RotateCcw,
 } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
+import { useQuestionBank } from '@/hooks/useQuestionBank';
 import {
   XP_PER_LEVEL,
   PLAYER_AVATARS,
+  type GameHistoryEntry,
   type PlayerProgress,
 } from '@/lib/playerProgress';
 import { TRIVIA_LOCATIONS } from '@/lib/gameContent';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useQuizStore } from '@/store/useQuizStore';
 
 const PROFILE_AVATAR_STORAGE_KEY = 'trivia-quest-profile-avatar';
 
@@ -50,6 +54,8 @@ export default function ProfileScreen() {
   const { account } = useLocalSearchParams<{ account?: string }>();
   const { user, loading: authLoading, loginWithEmail, signUpWithEmail, loginWithGoogle, loginAnonymously, logout, error: authError } = useAuth();
   const { progress, setProgress, ready, cloudConnected, error: progressSyncError, retrySync } = usePlayerProgress(user?.uid ?? null, authLoading);
+  const { questions } = useQuestionBank();
+  const { startQuiz } = useQuizStore();
   const { playClick, playCorrect } = useSoundEffects();
   const isGuest = !user || user.isAnonymous;
 
@@ -65,11 +71,24 @@ export default function ProfileScreen() {
   const [avatarReady, setAvatarReady] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [historyReviewEntry, setHistoryReviewEntry] = useState<GameHistoryEntry | null>(null);
 
   const currentLevel = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
   const currentLevelXp = progress.xp % XP_PER_LEVEL;
   const progressRatio = currentLevelXp / XP_PER_LEVEL;
   const unlockedIds = new Set(progress.unlockedAchievementIds);
+  const reviewQuestions = historyReviewEntry?.missedQuestionIds
+    ? questions.filter(question => historyReviewEntry.missedQuestionIds?.includes(question.id))
+    : [];
+  const unavailableReviewQuestionCount = (historyReviewEntry?.missedQuestionIds?.length ?? 0)
+    - reviewQuestions.length;
+
+  const handlePracticeHistoryMisses = () => {
+    if (reviewQuestions.length === 0) return;
+    startQuiz(reviewQuestions);
+    setHistoryReviewEntry(null);
+    router.push('/quiz');
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -527,6 +546,18 @@ export default function ProfileScreen() {
                     <View style={styles.historyScoreWrap}>
                       <Text style={styles.historyScore}>{entry.score.toLocaleString()}</Text>
                       {isPersonalBest && <Text style={styles.personalBestLabel}>PERSONAL BEST</Text>}
+                      {(entry.missedQuestionIds?.length ?? 0) > 0 && (
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={`Review ${entry.missedQuestionIds?.length} missed questions from ${entry.title}`}
+                          style={styles.historyReviewButton}
+                          onPress={() => setHistoryReviewEntry(entry)}
+                        >
+                          <Text style={styles.historyReviewButtonText}>
+                            Review {entry.missedQuestionIds?.length} missed
+                          </Text>
+                        </TouchableOpacity>
+                      )}
                     </View>
                   </View>
                 );
@@ -660,6 +691,82 @@ export default function ProfileScreen() {
           </TouchableOpacity>
         )}
       </ScrollView>
+
+      <Modal
+        visible={Boolean(historyReviewEntry)}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setHistoryReviewEntry(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, styles.historyReviewModal]}>
+            <View style={styles.modalHeader}>
+              <View style={styles.historyReviewHeading}>
+                <Text accessibilityRole="header" style={styles.modalTitle}>
+                  Review missed questions
+                </Text>
+                <Text style={styles.modalSub}>{historyReviewEntry?.title}</Text>
+              </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Close question review"
+                onPress={() => setHistoryReviewEntry(null)}
+                style={styles.modalCloseBtn}
+              >
+                <X size={20} color={COLORS.dark} />
+              </TouchableOpacity>
+            </View>
+            {reviewQuestions.length > 0 ? (
+              <ScrollView
+                style={styles.historyReviewScroll}
+                contentContainerStyle={styles.historyReviewList}
+                showsVerticalScrollIndicator={false}
+              >
+                <View style={styles.historyReviewList}>
+                  {reviewQuestions.map((question, index) => (
+                    <View key={question.id} style={styles.historyReviewQuestion}>
+                      <Text style={styles.historyReviewQuestionNumber}>QUESTION {index + 1}</Text>
+                      <Text style={styles.historyReviewQuestionText}>{question.question_text}</Text>
+                      <Text style={styles.historyReviewCorrectAnswer}>
+                        Correct answer: {question.options[question.correct_option_index]}
+                      </Text>
+                      {question.explanation ? (
+                        <Text style={styles.historyReviewExplanation}>{question.explanation}</Text>
+                      ) : null}
+                    </View>
+                  ))}
+                </View>
+                {unavailableReviewQuestionCount > 0 && (
+                  <Text style={styles.unavailableReviewText}>
+                    {unavailableReviewQuestionCount} question{unavailableReviewQuestionCount === 1 ? ' is' : 's are'} no longer available on this device.
+                  </Text>
+                )}
+              </ScrollView>
+            ) : (
+              <Text style={styles.historyEmptyText}>
+                These questions are no longer available on this device.
+              </Text>
+            )}
+            {reviewQuestions.length > 0 && (
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={styles.practiceHistoryButton}
+                onPress={handlePracticeHistoryMisses}
+              >
+                <RotateCcw size={16} color={COLORS.white} />
+                <Text style={styles.practiceHistoryButtonText}>Practice missed questions</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.historyReviewDone}
+              onPress={() => setHistoryReviewEntry(null)}
+            >
+              <Text style={styles.historyReviewDoneText}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={avatarPickerVisible}
@@ -1283,6 +1390,8 @@ const styles = StyleSheet.create({
   historyScoreWrap: { alignItems: 'flex-end', gap: 3 },
   historyScore: { color: COLORS.dark, fontSize: 14, fontWeight: '900' },
   personalBestLabel: { color: COLORS.greenDark, fontSize: 9, fontWeight: '900', letterSpacing: 0.4 },
+  historyReviewButton: { paddingVertical: 4 },
+  historyReviewButtonText: { color: COLORS.primaryDark, fontSize: 10, fontWeight: '900' },
   historyEmpty: { backgroundColor: COLORS.surface, borderRadius: 16, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.lg },
   historyEmptyText: { color: COLORS.gray, fontSize: 12, lineHeight: 18 },
   categoryRow: {
@@ -1460,6 +1569,29 @@ const styles = StyleSheet.create({
     padding: SPACING.xl,
     paddingBottom: 40,
   },
+  historyReviewModal: { maxHeight: '85%', gap: SPACING.sm },
+  historyReviewHeading: { flex: 1 },
+  historyReviewScroll: { flexShrink: 1 },
+  historyReviewList: { gap: SPACING.sm, paddingBottom: SPACING.sm },
+  historyReviewQuestion: { gap: 6, padding: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 14 },
+  historyReviewQuestionNumber: { color: COLORS.gray, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  historyReviewQuestionText: { color: COLORS.dark, fontSize: 13, lineHeight: 19, fontWeight: '800' },
+  historyReviewCorrectAnswer: { color: COLORS.greenDark, fontSize: 11, lineHeight: 16, fontWeight: '800' },
+  historyReviewExplanation: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
+  unavailableReviewText: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
+  practiceHistoryButton: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    borderRadius: 12,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: SPACING.md,
+  },
+  practiceHistoryButtonText: { color: COLORS.white, fontSize: 12, fontWeight: '900' },
+  historyReviewDone: { minHeight: 42, alignItems: 'center', justifyContent: 'center' },
+  historyReviewDoneText: { color: COLORS.dark, fontSize: 12, fontWeight: '800' },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',

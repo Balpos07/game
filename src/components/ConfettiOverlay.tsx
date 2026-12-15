@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, StyleSheet, Animated, Dimensions } from 'react-native';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 
 const { width, height } = Dimensions.get('window');
 
@@ -15,6 +16,7 @@ type Particle = {
 };
 
 export default function ConfettiOverlay({ active = true }: { active?: boolean }) {
+  const reduceMotion = useReducedMotion();
   const particles = useRef<Particle[]>(
     Array.from({ length: 40 }).map(() => ({
       x: Math.random() * width,
@@ -27,7 +29,7 @@ export default function ConfettiOverlay({ active = true }: { active?: boolean })
   ).current;
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || reduceMotion) return;
 
     particles.forEach((p, i) => {
       p.animY.setValue(-20 - Math.random() * 50);
@@ -59,9 +61,16 @@ export default function ConfettiOverlay({ active = true }: { active?: boolean })
         ]),
       ]).start();
     });
-  }, [active]);
+    return () => {
+      particles.forEach(particle => {
+        particle.animY.stopAnimation();
+        particle.animRotate.stopAnimation();
+        particle.animOpacity.stopAnimation();
+      });
+    };
+  }, [active, particles, reduceMotion]);
 
-  if (!active) return null;
+  if (!active || reduceMotion) return null;
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">

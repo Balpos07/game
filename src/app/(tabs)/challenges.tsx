@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ActivityIndicator,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -40,7 +41,7 @@ export default function ChallengesScreen() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
   const { progress } = usePlayerProgress(user?.uid ?? null, authLoading);
-  const { questions, ready } = useQuestionBank();
+  const { questions, ready, error: questionError } = useQuestionBank();
   const { playClick } = useSoundEffects();
   const { startQuiz } = useQuizStore();
   const currentLevel = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
@@ -83,6 +84,23 @@ export default function ChallengesScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {!ready && (
+          <View
+            accessibilityRole="progressbar"
+            accessibilityLabel="Loading challenge questions"
+            style={styles.questionBankStatus}
+          >
+            <ActivityIndicator size="small" color={COLORS.primaryDark} />
+            <Text style={styles.questionBankStatusText}>Preparing your challenge questions…</Text>
+          </View>
+        )}
+        {questionError && (
+          <View accessibilityRole="alert" style={styles.questionBankNotice}>
+            <Text style={styles.questionBankStatusText}>
+              Online questions are unavailable. Challenges can still use the built-in question pack.
+            </Text>
+          </View>
+        )}
         <TouchableOpacity
           style={[styles.featuredCard, !ready && styles.disabledCard]}
           onPress={startDailyChallenge}
@@ -192,6 +210,9 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 24, lineHeight: 30, fontWeight: '900', color: COLORS.dark },
   headerSubtitle: { marginTop: 4, fontSize: 13, lineHeight: 18, color: COLORS.gray, fontWeight: '600' },
   scrollContent: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40, gap: 18, backgroundColor: COLORS.background },
+  questionBankStatus: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.sm, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 14, paddingHorizontal: SPACING.md },
+  questionBankNotice: { padding: SPACING.md, backgroundColor: COLORS.blueLight, borderWidth: 1, borderColor: '#C9DCF8', borderRadius: 14 },
+  questionBankStatusText: { color: COLORS.blueDark, fontSize: 11, lineHeight: 16 },
   featuredCard: {
     flexDirection: 'row',
     alignItems: 'center',

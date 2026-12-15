@@ -6,9 +6,9 @@ import {
   updateDoc,
   arrayUnion,
   writeBatch,
+  getDocs,
   query,
-  orderBy,
-  limit,
+  where,
 } from 'firebase/firestore';
 import { getFirebaseAuth, getFirebaseDb } from './firebase';
 
@@ -37,6 +37,84 @@ export const CHALLENGE_GAME_IDS = [
 ] as const;
 
 export type ChallengeGameId = (typeof CHALLENGE_GAME_IDS)[number];
+
+export type RecentFriendChallenge = {
+  challengeId: string;
+  gameId: ChallengeGameId;
+  itemIds: string[];
+  createdAt: number;
+  expiresAt: number;
+  scores: {
+    uid: string;
+    name: string;
+    score: number;
+    correctAnswers: number;
+    totalQuestions: number;
+    date: number;
+  }[];
+};
+
+export async function getRecentFriendChallenges(uid: string): Promise<RecentFriendChallenge[]> {
+  const db = getFirebaseDb();
+  if (!db) throw new Error('The challenge history is unavailable because Firebase is not configured.');
+
+  const snapshot = await getDocs(query(
+    collection(db, 'challenges'),
+    where('participantUids', 'array-contains', uid),
+  ));
+  const challenges = snapshot.docs.map(document => {
+    const data = document.data();
+    if (
+      typeof data.gameId !== 'string'
+      || !CHALLENGE_GAME_IDS.includes(data.gameId as ChallengeGameId)
+      || !Array.isArray(data.itemIds)
+      || data.itemIds.length === 0
+      || !data.itemIds.every((itemId: unknown) => typeof itemId === 'string')
+      || typeof data.createdAt !== 'number'
+      || !Number.isFinite(data.createdAt)
+      || typeof data.expiresAt !== 'number'
+      || !Number.isFinite(data.expiresAt)
+    ) {
+      throw new Error('A saved friend challenge contains invalid data.');
+    }
+
+    return {
+      challengeId: document.id,
+      gameId: data.gameId as ChallengeGameId,
+      itemIds: data.itemIds as string[],
+      createdAt: data.createdAt,
+      expiresAt: data.expiresAt,
+    };
+  }).sort((left, right) => right.createdAt - left.createdAt).slice(0, 5);
+
+  return Promise.all(challenges.map(async challenge => {
+    const scoreSnapshots = await getDocs(collection(db, 'challenges', challenge.challengeId, 'scores'));
+    const scores = scoreSnapshots.docs.map(scoreDocument => {
+      const score = scoreDocument.data();
+      if (
+        typeof score.uid !== 'string'
+        || typeof score.name !== 'string'
+        || typeof score.score !== 'number'
+        || typeof score.correctAnswers !== 'number'
+        || typeof score.totalQuestions !== 'number'
+        || typeof score.date !== 'number'
+      ) {
+        throw new Error('A saved friend challenge score contains invalid data.');
+      }
+
+      return {
+        uid: score.uid,
+        name: score.name,
+        score: score.score,
+        correctAnswers: score.correctAnswers,
+        totalQuestions: score.totalQuestions,
+        date: score.date,
+      };
+    }).sort((left, right) => right.score - left.score);
+
+    return { ...challenge, scores };
+  }));
+}
 
 export async function submitScoreToFirebase(submission: ScoreSubmission): Promise<{ success: boolean; error?: string }> {
   const db = getFirebaseDb();

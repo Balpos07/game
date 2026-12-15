@@ -94,10 +94,19 @@ export default function QuizScreen() {
   const [scoreSubmissionError, setScoreSubmissionError] = useState<string | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
   const [earnedPointsDisplay, setEarnedPointsDisplay] = useState<number | null>(null);
+  const [missedReviewExpanded, setMissedReviewExpanded] = useState(false);
 
   // Rewards state
   const [earnedXp, setEarnedXp] = useState<number>(0);
   const resultsProcessed = useRef(false);
+  const missedQuestionIds = useMemo(
+    () => [...new Set(answers.filter(answer => !answer.isCorrect).map(answer => answer.questionId))],
+    [answers],
+  );
+  const missedQuestions = useMemo(
+    () => questions.filter(question => missedQuestionIds.includes(question.id)),
+    [questions, missedQuestionIds],
+  );
 
   // Timer handling
   const handleTimeExpire = () => {
@@ -221,6 +230,7 @@ export default function QuizScreen() {
         totalQuestions,
         xpEarned: roundRewards.xpEarned,
         challengeId: competition?.challengeId,
+        missedQuestionIds,
       }));
 
       // Submit score to Firebase
@@ -250,11 +260,22 @@ export default function QuizScreen() {
     }
   }, [status]);
 
+  const handlePracticeMissedQuestions = () => {
+    if (missedQuestions.length === 0) return;
+    resultsProcessed.current = false;
+    setScoreSubmitted(false);
+    setScoreSubmissionError(null);
+    setMissedReviewExpanded(false);
+    playClick();
+    startQuiz(missedQuestions);
+  };
+
   // Restart quiz
   const handlePlayAgain = () => {
     resultsProcessed.current = false;
     setScoreSubmitted(false);
     setScoreSubmissionError(null);
+    setMissedReviewExpanded(false);
     playClick();
 
     const shuffled = [...questionBank].sort(() => 0.5 - Math.random()).slice(0, 10);
@@ -336,7 +357,7 @@ export default function QuizScreen() {
             <View style={styles.trophyCircle}>
               <Text style={styles.trophyEmoji}>{isWin ? '🏆' : '🎯'}</Text>
             </View>
-            <Text style={styles.resultsTitle}>
+            <Text accessibilityRole="header" style={styles.resultsTitle}>
               {accuracy === 100 ? 'Perfection!' : isWin ? 'Awesome Job!' : 'Good Effort!'}
             </Text>
             <Text style={styles.resultsSub}>
@@ -375,6 +396,63 @@ export default function QuizScreen() {
               <Text style={styles.resultsStatLbl}>Best Streak</Text>
             </View>
           </View>
+
+          {missedQuestionIds.length > 0 && (
+            <View style={styles.missedReviewSection}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ expanded: missedReviewExpanded }}
+                style={styles.missedReviewToggle}
+                onPress={() => setMissedReviewExpanded(expanded => !expanded)}
+              >
+                <Text style={styles.missedReviewTitle}>
+                  Review missed questions ({missedQuestionIds.length})
+                </Text>
+                <ChevronRight
+                  size={18}
+                  color={COLORS.primaryDark}
+                  style={missedReviewExpanded ? styles.missedReviewIconExpanded : undefined}
+                />
+              </TouchableOpacity>
+              {missedReviewExpanded && (
+                <View style={styles.missedReviewBody}>
+                  <View style={styles.missedQuestionList}>
+                    {missedQuestions.map((question, index) => {
+                      const answer = answers.find(item => item.questionId === question.id);
+                      const selectedAnswer = answer && answer.selectedOptionIndex >= 0
+                        ? question.options[answer.selectedOptionIndex]
+                        : null;
+                      return (
+                        <View key={question.id} style={styles.missedQuestionCard}>
+                          <Text style={styles.missedQuestionNumber}>QUESTION {index + 1}</Text>
+                          <Text style={styles.missedQuestionText}>{question.question_text}</Text>
+                          <Text style={styles.missedSelectedAnswer}>
+                            Your answer: {selectedAnswer ?? 'No answer'}
+                          </Text>
+                          <Text style={styles.missedCorrectAnswer}>
+                            Correct answer: {question.options[question.correct_option_index]}
+                          </Text>
+                          {question.explanation ? (
+                            <Text style={styles.missedExplanation}>{question.explanation}</Text>
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                  </View>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.practiceMissedButton}
+                    onPress={handlePracticeMissedQuestions}
+                  >
+                    <RotateCcw size={16} color={COLORS.white} />
+                    <Text style={styles.practiceMissedText}>
+                      Practice missed questions
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          )}
 
           {/* Cloud Sync Status */}
           <View style={styles.cloudScoreStatus}>
@@ -483,7 +561,12 @@ export default function QuizScreen() {
           <Text style={styles.questionCounter}>
             Question {currentQuestionIndex + 1} of {totalQuestions}
           </Text>
-          <View style={styles.headerProgressBarBg}>
+          <View
+            accessibilityRole="progressbar"
+            accessibilityLabel="Quiz progress"
+            accessibilityValue={{ min: 0, max: 100, now: Math.round(progressRatio * 100) }}
+            style={styles.headerProgressBarBg}
+          >
             <View style={[styles.headerProgressBarFill, { width: `${progressRatio * 100}%` }]} />
           </View>
         </View>
@@ -507,7 +590,12 @@ export default function QuizScreen() {
           </View>
 
           {/* Countdown timer */}
-          <View style={[styles.timerBadge, isTimeUrgent && styles.timerBadgeUrgent]}>
+          <View
+            accessibilityLabel={`${timeLeft} seconds remaining`}
+            accessibilityRole="timer"
+            accessibilityValue={{ min: 0, max: questionTimeLimit, now: timeLeft }}
+            style={[styles.timerBadge, isTimeUrgent && styles.timerBadgeUrgent]}
+          >
             <Clock size={16} color={isTimeUrgent ? '#EA4335' : COLORS.blue} />
             <Text style={[styles.timerText, isTimeUrgent && styles.timerTextUrgent]}>
               {timeLeft}s
@@ -801,7 +889,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     backgroundColor: '#EFF6FF',
-    minHeight: 36,
+    minHeight: 44,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 13,
@@ -1131,6 +1219,44 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 2,
   },
+  missedReviewSection: {
+    width: '100%',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+    padding: SPACING.md,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 18,
+  },
+  missedReviewToggle: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  missedReviewTitle: { flex: 1, color: COLORS.dark, fontSize: 13, fontWeight: '900' },
+  missedReviewIconExpanded: { transform: [{ rotate: '90deg' }] },
+  missedReviewBody: { gap: SPACING.sm },
+  missedQuestionList: { gap: SPACING.sm },
+  missedQuestionCard: { gap: 6, padding: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 14 },
+  missedQuestionNumber: { color: COLORS.gray, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  missedQuestionText: { color: COLORS.dark, fontSize: 13, lineHeight: 19, fontWeight: '800' },
+  missedSelectedAnswer: { color: COLORS.redDark, fontSize: 11, lineHeight: 16 },
+  missedCorrectAnswer: { color: COLORS.greenDark, fontSize: 11, lineHeight: 16, fontWeight: '800' },
+  missedExplanation: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
+  practiceMissedButton: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: COLORS.primary,
+    borderRadius: 12,
+    paddingHorizontal: SPACING.md,
+  },
+  practiceMissedText: { color: COLORS.white, fontSize: 12, fontWeight: '900' },
   cloudScoreStatus: {
     marginBottom: SPACING.lg,
     minHeight: 24,

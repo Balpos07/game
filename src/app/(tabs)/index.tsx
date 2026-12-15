@@ -81,6 +81,11 @@ export default function PlayScreen() {
   const levelXp = progress.xp % XP_PER_LEVEL;
   const isRegisteredPlayer = Boolean(user && !user.isAnonymous);
   const recentGame = progress.gameHistory[0];
+  const gamesPlayedById = progress.gameHistory.reduce<Record<string, number>>((counts, entry) => {
+    counts[entry.gameId] = (counts[entry.gameId] ?? 0) + 1;
+    return counts;
+  }, {});
+  const recentlyPlayedGameIds = new Set(progress.gameHistory.slice(0, 3).map(entry => entry.gameId));
   const categoryHighlight = Object.entries(progress.categoryStats)
     .sort((left, right) => right[1].gamesPlayed - left[1].gamesPlayed)[0];
 
@@ -155,6 +160,10 @@ export default function PlayScreen() {
 
   const suggestedGames = GAME_CATALOG
     .filter(game => game.available && game.id !== dailyGame.id && game.id !== 'trivia-sprint')
+    .sort((left, right) => (
+      (gamesPlayedById[left.id] ?? 0) - (gamesPlayedById[right.id] ?? 0)
+      || Number(recentlyPlayedGameIds.has(left.id)) - Number(recentlyPlayedGameIds.has(right.id))
+    ))
     .slice(0, 3);
 
   return (
@@ -229,7 +238,14 @@ export default function PlayScreen() {
             <View style={styles.levelTrack}>
               <View style={[styles.levelFill, { width: `${Math.min(100, (levelXp / XP_PER_LEVEL) * 100)}%` }]} />
             </View>
-            <Text style={styles.levelProgress}>{levelXp} / {XP_PER_LEVEL} XP to level {level + 1}</Text>
+            <Text
+              accessibilityRole="progressbar"
+              accessibilityLabel={`Level ${level} progress`}
+              accessibilityValue={{ min: 0, max: XP_PER_LEVEL, now: levelXp }}
+              style={styles.levelProgress}
+            >
+              {levelXp} / {XP_PER_LEVEL} XP to level {level + 1}
+            </Text>
             <TouchableOpacity
               accessibilityRole="button"
               style={styles.primaryButton}
@@ -290,8 +306,8 @@ export default function PlayScreen() {
 
         <View style={styles.sectionHeading}>
           <View>
-            <Text style={styles.sectionTitle}>Pick your game</Text>
-            <Text style={styles.sectionSubtitle}>Different modes, same good energy.</Text>
+            <Text style={styles.sectionTitle}>Picked for you</Text>
+            <Text style={styles.sectionSubtitle}>Games you’ve played least, so there’s always something new.</Text>
           </View>
           <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(tabs)/games')}>
             <Text style={styles.seeAll}>See all</Text>
@@ -309,7 +325,12 @@ export default function PlayScreen() {
               <View style={styles.gameEmojiWrap}><Text style={styles.gameEmoji}>{game.emoji}</Text></View>
               <View style={styles.gameCopy}>
                 <Text style={styles.gameTitle}>{game.title}</Text>
-                <Text style={styles.gameMeta}>{game.duration} · {game.format.replaceAll('-', ' ')}</Text>
+                <Text style={styles.gameMeta}>
+                  {gamesPlayedById[game.id]
+                    ? `Played ${gamesPlayedById[game.id]} time${gamesPlayedById[game.id] === 1 ? '' : 's'} · `
+                    : 'New to you · '}
+                  {game.duration} · {game.format.replaceAll('-', ' ')}
+                </Text>
               </View>
               <ArrowUpRight size={17} color={COLORS.blueDark} />
             </TouchableOpacity>
@@ -363,7 +384,14 @@ export default function PlayScreen() {
         </View>
         <View style={styles.leaderboardCard}>
           {leaderboardLoading ? (
-            <ActivityIndicator color={COLORS.primaryDark} />
+            <View
+              accessibilityRole="progressbar"
+              accessibilityLabel="Loading leaderboard"
+              style={styles.leaderboardLoading}
+            >
+              <ActivityIndicator color={COLORS.primaryDark} />
+              <Text style={styles.leaderboardLoadingText}>Loading live scores…</Text>
+            </View>
           ) : leaders.length > 0 ? leaders.map((leader, index) => (
             <View key={leader.id} style={styles.leaderRow}>
               <View style={[styles.rankBadge, index === 0 && styles.rankFirst]}>
@@ -376,7 +404,10 @@ export default function PlayScreen() {
               </View>
             </View>
           )) : (
-            <View style={styles.leaderboardEmptyState}>
+            <View
+              accessibilityRole={leaderboardError ? 'alert' : undefined}
+              style={styles.leaderboardEmptyState}
+            >
               <View style={styles.leaderboardEmptyIcon}><Trophy size={17} color={COLORS.primaryDark} /></View>
               <View style={styles.leaderboardEmptyCopy}>
                 <Text style={styles.leaderboardEmptyTitle}>
@@ -483,6 +514,8 @@ const styles = StyleSheet.create({
   categoryText: { color: COLORS.gray, fontSize: 10 },
   categoryBold: { color: COLORS.dark, fontWeight: '900' },
   leaderboardCard: { minHeight: 78, justifyContent: 'center', gap: SPACING.sm, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 17, padding: SPACING.md },
+  leaderboardLoading: { minHeight: 72, alignItems: 'center', justifyContent: 'center', gap: 7 },
+  leaderboardLoadingText: { color: COLORS.gray, fontSize: 11 },
   leaderRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
   rankBadge: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.borderLight, borderRadius: 8 },
   rankFirst: { backgroundColor: COLORS.primaryLight },
