@@ -77,7 +77,9 @@ service cloud.firestore {
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.gameId in [
           'trivia-sprint', 'who-am-i', 'is-it-biblical', 'bible-or-bluff', 'bible-a-z',
-          'no-yes-or-no', 'explain-in-30', 'complete-scripture', 'what-would-you-do', 'ten-second-debate'
+          'no-yes-or-no', 'explain-in-30', 'complete-scripture', 'what-would-you-do', 'ten-second-debate',
+          'quick-fire', 'would-you-rather', 'complete-the-statement', 'fact-or-fiction', 'hot-takes',
+          'guess-the-word', 'one-minute-challenge'
         ]
         && request.resource.data.itemIds is list
         && request.resource.data.itemIds.size() >= 1

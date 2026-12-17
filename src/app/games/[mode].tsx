@@ -21,6 +21,8 @@ import {
 } from '@/data/reflection-games';
 import { useGameProgress } from '@/hooks/useGameProgress';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
+import { CommunityGameScreen } from '@/components/games/CommunityGameScreen';
+import { isCommunityGameMode } from '@/data/community-games';
 
 type ActivityMode = 'no-yes-or-no' | 'explain-in-30' | 'what-would-you-do' | 'ten-second-debate';
 type ActivityPrompt = {
@@ -121,6 +123,23 @@ function countWords(value: string) {
 }
 
 export default function ActivityGameScreen() {
+  const params = useLocalSearchParams<{
+    mode?: string | string[];
+    challengeId?: string | string[];
+    itemIds?: string | string[];
+  }>();
+  const mode = Array.isArray(params.mode) ? params.mode[0] : params.mode;
+  if (isCommunityGameMode(mode)) {
+    return <CommunityGameScreen
+      mode={mode}
+      challengeId={Array.isArray(params.challengeId) ? params.challengeId[0] : params.challengeId}
+      itemIds={(Array.isArray(params.itemIds) ? params.itemIds[0] : params.itemIds)?.split(',').filter(Boolean)}
+    />;
+  }
+  return <LegacyActivityGameScreen />;
+}
+
+function LegacyActivityGameScreen() {
   const params = useLocalSearchParams<{
     mode?: string | string[];
     challengeId?: string | string[];

@@ -8,7 +8,8 @@ export type GameCategory =
   | 'relationships'
   | 'critical-thinking'
   | 'logic'
-  | 'fun';
+  | 'fun'
+  | 'creative';
 
 export type GameFormat =
   | 'knowledge'
@@ -42,6 +43,7 @@ export const GAME_CATEGORIES: readonly { id: GameCategory; label: string }[] = [
   { id: 'critical-thinking', label: 'Critical Thinking' },
   { id: 'logic', label: 'Logic & Riddles' },
   { id: 'fun', label: 'Fun & Random' },
+  { id: 'creative', label: 'Creative Challenges' },
 ];
 
 export const GAME_FORMATS: readonly { id: GameFormat | 'all'; label: string }[] = [
@@ -162,6 +164,83 @@ export const GAME_CATALOG: readonly GameDefinition[] = [
     difficulty: 'hard',
     duration: '10 sec per prompt',
     emoji: '🗣️',
+    available: true,
+  },
+  {
+    id: 'quick-fire',
+    title: 'Quick Fire Questions',
+    description: 'Answer fast-paced questions before the clock runs out.',
+    categories: ['general', 'fun', 'logic'],
+    format: 'quick-thinking',
+    difficulty: 'easy',
+    duration: '2–4 min',
+    emoji: '⚡',
+    available: true,
+  },
+  {
+    id: 'would-you-rather',
+    title: 'Would You Rather?',
+    description: 'Pick between two fun, surprising choices and compare perspectives.',
+    categories: ['fun', 'relationships', 'culture'],
+    format: 'discussion',
+    difficulty: 'easy',
+    duration: '2–3 min',
+    emoji: '🤔',
+    available: true,
+  },
+  {
+    id: 'complete-the-statement',
+    title: 'Complete the Statement',
+    description: 'Find the missing word and complete each familiar statement.',
+    categories: ['general', 'culture', 'logic'],
+    format: 'knowledge',
+    difficulty: 'easy',
+    duration: '2–4 min',
+    emoji: '✍️',
+    available: true,
+  },
+  {
+    id: 'fact-or-fiction',
+    title: 'Fact or Fiction',
+    description: 'Separate surprising facts from believable fiction.',
+    categories: ['general', 'critical-thinking', 'fun'],
+    format: 'quick-thinking',
+    difficulty: 'medium',
+    duration: '2–4 min',
+    emoji: '🕵️',
+    available: true,
+  },
+  {
+    id: 'hot-takes',
+    title: 'Hot Takes',
+    description: 'Choose a side on lively opinions—no answer is marked wrong.',
+    categories: ['culture', 'relationships', 'critical-thinking'],
+    format: 'discussion',
+    difficulty: 'medium',
+    duration: '2–4 min',
+    emoji: '🔥',
+    available: true,
+  },
+  {
+    id: 'guess-the-word',
+    title: 'Guess the Word',
+    description: 'Use clues to solve a word before the countdown ends.',
+    categories: ['logic', 'general', 'fun'],
+    format: 'guessing',
+    difficulty: 'medium',
+    duration: '2–4 min',
+    emoji: '💡',
+    available: true,
+  },
+  {
+    id: 'one-minute-challenge',
+    title: 'One-Minute Challenge',
+    description: 'Complete a creative mini-challenge in sixty seconds.',
+    categories: ['fun', 'creative', 'relationships'],
+    format: 'creative',
+    difficulty: 'easy',
+    duration: '1 min per prompt',
+    emoji: '⏱️',
     available: true,
   },
 ];

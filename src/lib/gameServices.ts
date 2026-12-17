@@ -1,5 +1,6 @@
 import {
   collection,
+  addDoc,
   doc,
   getDoc,
   setDoc,
@@ -11,6 +12,21 @@ import {
   where,
 } from 'firebase/firestore';
 import { getFirebaseAuth, getFirebaseDb } from './firebase';
+
+async function trackGameEvent(
+  uid: string,
+  event: 'score_submitted' | 'challenge_created' | 'challenge_joined',
+  details: Record<string, string | number | boolean> = {},
+): Promise<void> {
+  const db = getFirebaseDb();
+  if (!db || getFirebaseAuth()?.currentUser?.uid !== uid) return;
+  await addDoc(collection(db, 'gameEvents'), {
+    uid,
+    event,
+    ...details,
+    createdAt: Date.now(),
+  });
+}
 
 export type ScoreSubmission = {
   uid: string;
@@ -34,6 +50,13 @@ export const CHALLENGE_GAME_IDS = [
   'complete-scripture',
   'what-would-you-do',
   'ten-second-debate',
+  'quick-fire',
+  'would-you-rather',
+  'complete-the-statement',
+  'fact-or-fiction',
+  'hot-takes',
+  'guess-the-word',
+  'one-minute-challenge',
 ] as const;
 
 export type ChallengeGameId = (typeof CHALLENGE_GAME_IDS)[number];
@@ -143,10 +166,14 @@ export async function submitScoreToFirebase(submission: ScoreSubmission): Promis
     if (submission.challengeId) {
       const scoreRef = doc(db, 'challenges', submission.challengeId, 'scores', submission.uid);
       const currentScore = await getDoc(scoreRef);
-      if (currentScore.exists() && (currentScore.data().score ?? 0) >= submission.score) {
-        return { success: true };
+      if (!currentScore.exists() || (currentScore.data().score ?? 0) < submission.score) {
+        await setDoc(scoreRef, entry);
       }
-      await setDoc(scoreRef, entry);
+      void trackGameEvent(submission.uid, 'score_submitted', {
+        gameId: entry.gameId,
+        score: entry.score,
+        challenge: true,
+      }).catch(error => console.warn('Could not track game event:', error));
       return { success: true };
     }
 
@@ -156,6 +183,11 @@ export async function submitScoreToFirebase(submission: ScoreSubmission): Promis
     if (!existingSnap.exists() || (existingSnap.data()?.score ?? 0) < submission.score) {
       await setDoc(dailyScoreRef, entry);
     }
+    void trackGameEvent(submission.uid, 'score_submitted', {
+      gameId: entry.gameId,
+      score: entry.score,
+      challenge: false,
+    }).catch(error => console.warn('Could not track game event:', error));
 
     return { success: true };
   } catch (err: unknown) {
@@ -209,6 +241,8 @@ export async function createFriendChallenge(
     expiresAt,
   });
   await batch.commit();
+  void trackGameEvent(ownerUid, 'challenge_created', { gameId, itemCount: itemIds.length })
+    .catch(error => console.warn('Could not track game event:', error));
 
   return { challengeId, code, gameId, itemIds, expiresAt };
 }
@@ -247,6 +281,8 @@ export async function joinFriendChallenge(uid: string, code: string) {
     await updateDoc(challengeRef, {
       participantUids: arrayUnion(uid),
     });
+    void trackGameEvent(uid, 'challenge_joined', { gameId: data.gameId })
+      .catch(error => console.warn('Could not track game event:', error));
   }
 
   return {

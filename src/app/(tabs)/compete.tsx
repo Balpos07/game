@@ -25,6 +25,7 @@ import { BIBLICAL_STATEMENTS } from '@/data/is-it-biblical';
 import { SCRIPTURE_COMPLETIONS } from '@/data/complete-scripture';
 import { DEBATE_PROMPTS, EXPLAIN_TOPICS, NO_YES_NO_PROMPTS, WHAT_WOULD_YOU_DO_PROMPTS } from '@/data/reflection-games';
 import { WHO_AM_I_CHARACTERS } from '@/data/who-am-i';
+import { COMMUNITY_GAME_PROMPTS } from '@/data/community-games';
 import {
   CHALLENGE_GAME_IDS,
   createFriendChallenge,
@@ -59,6 +60,13 @@ function chooseChallengeItems(gameId: ChallengeGameId, questionBank: { id: strin
     'complete-scripture': SCRIPTURE_COMPLETIONS.map(item => item.id),
     'what-would-you-do': WHAT_WOULD_YOU_DO_PROMPTS.map(item => item.id),
     'ten-second-debate': DEBATE_PROMPTS.map(item => item.id),
+    'quick-fire': COMMUNITY_GAME_PROMPTS['quick-fire'].map(item => item.id),
+    'would-you-rather': COMMUNITY_GAME_PROMPTS['would-you-rather'].map(item => item.id),
+    'complete-the-statement': COMMUNITY_GAME_PROMPTS['complete-the-statement'].map(item => item.id),
+    'fact-or-fiction': COMMUNITY_GAME_PROMPTS['fact-or-fiction'].map(item => item.id),
+    'hot-takes': COMMUNITY_GAME_PROMPTS['hot-takes'].map(item => item.id),
+    'guess-the-word': COMMUNITY_GAME_PROMPTS['guess-the-word'].map(item => item.id),
+    'one-minute-challenge': COMMUNITY_GAME_PROMPTS['one-minute-challenge'].map(item => item.id),
   };
   const sourceIds = gameId === 'trivia-sprint'
     ? questionBank.map(question => question.id)
@@ -68,7 +76,8 @@ function chooseChallengeItems(gameId: ChallengeGameId, questionBank: { id: strin
     const swapIndex = Math.floor(Math.random() * (index + 1));
     [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
   }
-  const count = ['no-yes-or-no', 'explain-in-30', 'what-would-you-do', 'ten-second-debate'].includes(gameId)
+  const count = ['no-yes-or-no', 'explain-in-30', 'what-would-you-do', 'ten-second-debate',
+    'would-you-rather', 'hot-takes', 'one-minute-challenge'].includes(gameId)
     ? 3
     : 5;
   return shuffled.slice(0, Math.min(count, shuffled.length));
