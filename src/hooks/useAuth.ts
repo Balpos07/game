@@ -1,69 +1,55 @@
-import { useState, useEffect } from 'react';
-import {
-  GoogleAuthProvider,
-  onAuthStateChanged,
-  User,
-  signOut,
-  signInWithCredential,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  signInAnonymously,
-  signInWithPopup,
-} from 'firebase/auth';
+import { useEffect, useState } from 'react';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { Platform } from 'react-native';
-import { getFirebaseAuth, isFirebaseConfigured } from '@/lib/firebase';
+import {
+  apiRequest,
+  clearAuth,
+  ensureGuestSession,
+  getStoredAccessToken,
+  offlineProgressFromLocal,
+  saveAuthResult,
+  type ApiAuthResult,
+  type ApiUser,
+  ApiError,
+} from '@/lib/api';
+import { PLAYER_PROGRESS_KEY, parsePlayerProgress } from '@/lib/playerProgress';
+import { storage } from '@/lib/storage';
 
-const AUTH_ERROR_MESSAGES: Record<string, string> = {
-  'auth/invalid-email': 'Enter a valid email address.',
-  'auth/user-not-found': 'No account matches that email address.',
-  'auth/wrong-password': 'Incorrect password. Please try again.',
-  'auth/email-already-in-use': 'An account already exists with this email address.',
-  'auth/weak-password': 'Use a stronger password with at least 6 characters.',
-  'auth/network-request-failed': 'Network connection failed. Please try again.',
-  'auth/popup-closed-by-user': 'Google sign-in was cancelled.',
-};
-
-function getAuthErrorMessage(error: unknown, fallback: string): string {
-  const errorCode = error && typeof error === 'object' && 'code' in error ? (error as { code: string }).code : null;
-
-  if (typeof errorCode === 'string' && AUTH_ERROR_MESSAGES[errorCode]) {
-    return AUTH_ERROR_MESSAGES[errorCode];
-  }
-
-  return fallback;
-}
+export type AppUser = ApiUser & { uid: string; isAnonymous: boolean };
 
 export function useAuth() {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(() => isFirebaseConfigured());
+  const [user, setUser] = useState<AppUser | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const auth = getFirebaseAuth();
-    if (!auth) {
-      setLoading(false);
-      return;
-    }
-
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-      setLoading(false);
-    });
-
-    return () => unsubscribe();
+    let mounted = true;
+    (async () => {
+      try {
+        const accessToken = await getStoredAccessToken();
+        if (accessToken) {
+          const result = await apiRequest<{ user: ApiUser }>('/me');
+          if (mounted) setUser({ ...result.user, uid: result.user.id, isAnonymous: false });
+        } else {
+          await ensureGuestSession();
+          if (mounted) setUser(null);
+        }
+      } catch (authError) {
+        if (mounted) setUser(null);
+        console.warn('Could not restore the backend session:', authError);
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    })();
+    return () => { mounted = false; };
   }, []);
 
   const loginWithGoogle = async () => {
-    const auth = getFirebaseAuth();
-    if (!auth) throw new Error('Firebase is not configured for Google sign-in.');
+    if (Platform.OS === 'web') {
+      throw new Error('Google sign-in is not configured for the web build yet.');
+    }
     try {
       setError(null);
-      if (Platform.OS === 'web') {
-        await signInWithPopup(auth, new GoogleAuthProvider());
-        return;
-      }
-
       const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
       const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
       if (!webClientId) {
@@ -81,66 +67,109 @@ export function useAuth() {
       if (response.type === 'cancelled') return;
       const idToken = response.data.idToken ?? (await GoogleSignin.getTokens()).idToken;
       if (!idToken) throw new Error('Google did not return an ID token. Check the OAuth client configuration.');
-      await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+      const guestToken = await ensureGuestSession();
+      const result = await apiRequest<ApiAuthResult>('/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({ idToken, guestToken }),
+      }, { allowGuest: false });
+      await saveAuthResult(result);
+      setUser({ ...result.user, uid: result.user.id, isAnonymous: false });
     } catch (err: unknown) {
-      const message = err instanceof Error && !('code' in err)
+      const message = err instanceof ApiError
         ? err.message
-        : getAuthErrorMessage(err, 'Google sign-in could not be completed.');
+        : err instanceof Error
+          ? err.message
+          : 'Google sign-in could not be completed.';
       setError(message);
       throw new Error(message);
     }
   };
 
   const loginAnonymously = async () => {
-    const auth = getFirebaseAuth();
-    if (!auth) throw new Error('Firebase is not configured for guest accounts.');
     try {
       setError(null);
-      await signInAnonymously(auth);
+      await ensureGuestSession();
+      setUser(null);
     } catch (err: unknown) {
-      const message = getAuthErrorMessage(err, 'Could not start a guest account.');
+      const message = err instanceof Error ? err.message : 'Could not start a guest account.';
       setError(message);
       throw new Error(message);
     }
   };
 
   const loginWithEmail = async (email: string, password: string) => {
-    const auth = getFirebaseAuth();
-    if (!auth) throw new Error('Firebase is not configured for email sign-in.');
-
     try {
       setError(null);
-      await signInWithEmailAndPassword(auth, email.trim(), password);
+      const guestToken = await ensureGuestSession();
+      const saved = await storage.getItem(PLAYER_PROGRESS_KEY);
+      const offlineProgress = saved
+        ? offlineProgressFromLocal(parsePlayerProgress(JSON.parse(saved)))
+        : undefined;
+      const result = await apiRequest<ApiAuthResult>('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password, guestToken, offlineProgress }),
+      }, { allowGuest: false });
+      await saveAuthResult(result);
+      setUser({ ...result.user, uid: result.user.id, isAnonymous: false });
     } catch (err: unknown) {
       console.warn('Error signing in with email:', err);
-      setError(getAuthErrorMessage(err, 'Unable to sign in with email and password.'));
-      throw err;
+      let message = 'Unable to sign in with email and password.';
+      if (err instanceof ApiError) {
+        if (err.code === 'INVALID_CREDENTIALS') {
+          message = 'The email or password is incorrect.';
+        } else if (err.code === 'ACCOUNT_SUSPENDED') {
+          message = 'This account has been suspended.';
+        } else if (err.status === 400) {
+          message = 'Enter a valid email and a password of at least 8 characters.';
+        } else if (err.status !== 0) {
+          message = err.message;
+        } else {
+          message = 'Could not connect to the UNPACK backend. Check your internet connection and try again.';
+        }
+      }
+      setError(message);
+      throw new Error(message);
     }
   };
 
   const signUpWithEmail = async (email: string, password: string) => {
-    const auth = getFirebaseAuth();
-    if (!auth) throw new Error('Firebase is not configured for email sign-up.');
-
     try {
       setError(null);
-      await createUserWithEmailAndPassword(auth, email.trim(), password);
+      const guestToken = await ensureGuestSession();
+      const saved = await storage.getItem(PLAYER_PROGRESS_KEY);
+      const offlineProgress = saved
+        ? offlineProgressFromLocal(parsePlayerProgress(JSON.parse(saved)))
+        : undefined;
+      const displayName = email.split('@')[0].slice(0, 40);
+      const result = await apiRequest<ApiAuthResult>('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password, displayName, guestToken, offlineProgress }),
+      }, { allowGuest: false });
+      await saveAuthResult(result);
+      setUser({ ...result.user, uid: result.user.id, isAnonymous: false });
     } catch (err: unknown) {
       console.warn('Error creating account with email:', err);
-      setError(getAuthErrorMessage(err, 'Unable to create a new account with this email.'));
-      throw err;
+      let message = 'Unable to create a new account with this email.';
+      if (err instanceof ApiError) {
+        if (err.code === 'EMAIL_TAKEN') {
+          message = 'An account already exists with this email address.';
+        } else if (err.status === 400) {
+          message = 'Enter a valid email and a password of at least 8 characters.';
+        } else if (err.status === 0) {
+          message = 'Could not connect to the UNPACK backend. Check your internet connection and try again.';
+        } else {
+          message = err.message;
+        }
+      }
+      setError(message);
+      throw new Error(message);
     }
   };
 
   const logout = async () => {
-    const auth = getFirebaseAuth();
-    if (!auth) return;
-
-    try {
-      await signOut(auth);
-    } catch (err) {
-      console.warn('Error signing out:', err);
-    }
+    await clearAuth();
+    await ensureGuestSession();
+    setUser(null);
   };
 
   return { user, loading, error, loginWithGoogle, loginAnonymously, loginWithEmail, signUpWithEmail, logout };

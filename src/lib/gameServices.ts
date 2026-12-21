@@ -140,6 +140,13 @@ export async function getRecentFriendChallenges(uid: string): Promise<RecentFrie
 }
 
 export async function submitScoreToFirebase(submission: ScoreSubmission): Promise<{ success: boolean; error?: string }> {
+  // Legacy Firebase score storage. Ranked rounds must be submitted through POST /sessions/{id}/submit.
+  // Return an explicit error so callers never claim a server result was saved.
+  return {
+    success: false,
+    error: 'This round must be submitted through the UNPACK backend session.',
+  };
+  /*
   const db = getFirebaseDb();
   if (!db) {
     return { success: false, error: 'Firebase not configured' };
@@ -194,6 +201,7 @@ export async function submitScoreToFirebase(submission: ScoreSubmission): Promis
     console.warn('Score submission error:', err);
     return { success: false, error: err instanceof Error ? err.message : 'Failed to submit score' };
   }
+  */
 }
 
 export async function createFriendChallenge(
