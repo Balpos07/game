@@ -3,6 +3,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
+import { useSettingsStore } from '@/store/useSettingsStore';
 import {
   useFonts,
   SpaceGrotesk_300Light,
@@ -24,6 +25,10 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
+    void useSettingsStore.getState().hydrate();
+  }, []);
+
+  useEffect(() => {
     if (fontsLoaded || fontError) {
       void SplashScreen.hideAsync();
     }
@@ -36,7 +41,13 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false, animation: 'fade_from_bottom' }}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: 'fade_from_bottom',
+          contentStyle: { backgroundColor: '#F6F4EF' },
+        }}
+      >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
           name="quiz"

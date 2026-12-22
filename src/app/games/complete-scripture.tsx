@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  StyleSheet,
+  StyleSheet,
+
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -9,6 +10,7 @@ import { Text } from '@/components/AppText';
 import { BookOpenCheck, CheckCircle2, Clock3 } from 'lucide-react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { GameFrame, GameSummary } from '@/components/games/GameFrame';
+import { QuestionSlide, TimerBar } from '@/components/ui';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { SCRIPTURE_COMPLETIONS, type ScriptureCompletion } from '@/data/complete-scripture';
 import { useGameProgress } from '@/hooks/useGameProgress';
@@ -195,11 +197,8 @@ export default function CompleteScriptureScreen() {
         </View>
       ) : verse ? (
         <>
-          <View style={styles.timerCard}>
-            <Clock3 size={17} color={timeLeft <= 4 ? COLORS.red : COLORS.blueDark} />
-            <Text style={[styles.timerText, timeLeft <= 4 && styles.timerUrgent]}>{timeLeft}s</Text>
-            <Text style={styles.reference}>{verse.reference}</Text>
-          </View>
+          <TimerBar timeLeft={timeLeft} totalTime={ROUND_SECONDS} label={verse.reference} />
+          <QuestionSlide slideKey={questionIndex} style={{ gap: SPACING.lg }}>
           <View style={styles.verseCard}>
             <View style={styles.bookIcon}><BookOpenCheck size={20} color={COLORS.primaryDark} /></View>
             <Text style={styles.eyebrow}>FILL IN THE MISSING WORD</Text>
@@ -222,7 +221,11 @@ export default function CompleteScriptureScreen() {
                   disabled={Boolean(result)}
                   onPress={() => submitAnswer(index)}
                 >
-                  <Text style={styles.optionLetter}>{String.fromCharCode(65 + index)}</Text>
+                  <View style={[styles.optionLetterBadge, isCorrectOption && styles.optionLetterBadgeCorrect]}>
+                    <Text style={[styles.optionLetter, isCorrectOption && styles.optionLetterCorrect]}>
+                      {String.fromCharCode(65 + index)}
+                    </Text>
+                  </View>
                   <Text style={styles.optionText}>{option}</Text>
                   {isCorrectOption && <CheckCircle2 size={18} color={COLORS.green} />}
                 </TouchableOpacity>
@@ -249,6 +252,7 @@ export default function CompleteScriptureScreen() {
               </TouchableOpacity>
             </View>
           )}
+          </QuestionSlide>
         </>
       ) : null}
     </GameFrame>
@@ -287,20 +291,27 @@ const styles = StyleSheet.create({
   verseText: { color: COLORS.dark, fontSize: 20, lineHeight: 30, fontWeight: '800', textAlign: 'center' },
   options: { gap: SPACING.sm },
   option: {
-    minHeight: 50,
+    minHeight: 58,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
     backgroundColor: COLORS.surface,
     borderWidth: 1.5,
+    borderBottomWidth: 4,
     borderColor: COLORS.border,
-    borderRadius: 14,
-    paddingHorizontal: SPACING.md,
+    borderBottomColor: COLORS.borderDark,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    ...SHADOWS.sm,
   },
   optionSelected: { borderColor: COLORS.blue, backgroundColor: COLORS.blueLight },
   optionCorrect: { borderColor: COLORS.green, backgroundColor: COLORS.greenLight },
-  optionLetter: { color: COLORS.gray, fontSize: 11, fontWeight: '900' },
-  optionText: { flex: 1, color: COLORS.dark, fontSize: 14, fontWeight: '800' },
+  optionLetterBadge: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.blueLight },
+  optionLetterBadgeCorrect: { backgroundColor: COLORS.green },
+  optionLetter: { color: COLORS.blueDark, fontSize: 12, fontWeight: '700' },
+  optionLetterCorrect: { color: COLORS.white },
+  optionText: { flex: 1, color: COLORS.dark, fontSize: 14, fontWeight: '600' },
   feedback: { gap: SPACING.sm, borderWidth: 1, borderRadius: 18, padding: SPACING.lg },
   feedbackCorrect: { backgroundColor: COLORS.greenLight, borderColor: '#B7E2C2' },
   feedbackWrong: { backgroundColor: COLORS.orangeLight, borderColor: '#FCD8BA' },

@@ -2,7 +2,7 @@ import React from 'react';
 import { View, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Text } from '@/components/AppText';
 import { Flame } from 'lucide-react-native';
-import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
+import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { useRouter } from 'expo-router';
 
 type HeaderProps = {
@@ -22,7 +22,7 @@ export default function Header({ streak = 0, level = 1, avatar = '🇳🇬' }: H
           style={styles.logoImage}
           accessibilityLabel="The Unpacking logo"
         />
-        <View>
+        <View style={styles.brandCopy}>
           <Text style={styles.title}>THE UNPACKING</Text>
           <Text style={styles.subtitle}>Play Along · Think. Play. Unpack.</Text>
         </View>
@@ -31,12 +31,14 @@ export default function Header({ streak = 0, level = 1, avatar = '🇳🇬' }: H
       <View style={styles.rightGroup}>
         {streak > 0 && (
           <View style={styles.streakBadge}>
-            <Flame size={16} color="#FA7B17" />
+            <Flame size={15} color={COLORS.orange} fill={COLORS.orangeLight} />
             <Text style={styles.streakText}>{streak}</Text>
           </View>
         )}
 
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={`Open profile, level ${level}`}
           style={styles.profileBadge}
           onPress={() => router.push('/(tabs)/profile')}
           activeOpacity={0.8}
@@ -56,28 +58,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: SPACING.lg,
+    gap: SPACING.md,
+    paddingHorizontal: SPACING.xl,
     paddingVertical: SPACING.md,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
   brandRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
   },
-  logoImage: { width: 48, height: 48, borderRadius: 12 },
+  brandCopy: {
+    flex: 1,
+  },
+  logoImage: { width: 44, height: 44, borderRadius: RADIUS.sm },
   title: {
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 16,
+    fontWeight: '700',
     color: COLORS.dark,
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
   },
   subtitle: {
     fontSize: 11,
     color: COLORS.gray,
-    fontWeight: '600',
+    fontWeight: '500',
   },
   rightGroup: {
     flexDirection: 'row',
@@ -90,21 +97,21 @@ const styles = StyleSheet.create({
     gap: 4,
     backgroundColor: COLORS.orangeLight,
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 16,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
     borderWidth: 1,
-    borderColor: '#FCD8BA',
+    borderColor: COLORS.orangeBorder,
   },
   streakText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#FA7B17',
+    color: COLORS.orange,
   },
   profileBadge: {
     position: 'relative',
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: COLORS.background,
     borderWidth: 1.5,
     borderColor: COLORS.primary,
@@ -120,15 +127,15 @@ const styles = StyleSheet.create({
     bottom: -4,
     right: -4,
     backgroundColor: COLORS.dark,
-    borderRadius: 8,
-    paddingHorizontal: 4,
+    borderRadius: RADIUS.xs,
+    paddingHorizontal: 5,
     paddingVertical: 1,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: COLORS.white,
   },
   levelText: {
-    color: COLORS.primary,
+    color: COLORS.gold,
     fontSize: 9,
-    fontWeight: '800',
+    fontWeight: '700',
   },
 });

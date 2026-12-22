@@ -2,12 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '@/components/AppText';
 import { useRouter } from 'expo-router';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
@@ -26,8 +27,9 @@ import {
   Trophy,
   X,
 } from 'lucide-react-native';
-import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
+import { COLORS, LAYOUT, SHADOWS, SPACING, TABULAR_NUMS } from '@/constants/theme';
 import { FadeInView } from '@/components/FadeInView';
+import { GameButton, GameIcon, getGameIconSpec, LeaderboardSkeleton, SunburstRays, TrophyBadge } from '@/components/ui';
 import { GAME_CATALOG, type GameDefinition } from '@/data/games';
 import { useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
@@ -65,6 +67,8 @@ function formatCategoryLabel(category: string) {
 
 export default function PlayScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isCompact = width < 420;
   const { user, loading: authLoading } = useAuth();
   const { progress } = usePlayerProgress(user?.uid ?? null, authLoading);
   const { questions, ready: questionBankReady, error: questionBankError } = useQuestionBank();
@@ -164,27 +168,37 @@ export default function PlayScreen() {
       (gamesPlayedById[left.id] ?? 0) - (gamesPlayedById[right.id] ?? 0)
       || Number(recentlyPlayedGameIds.has(left.id)) - Number(recentlyPlayedGameIds.has(right.id))
     ))
-    .slice(0, 3);
+    .slice(0, 4);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.topRow}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
+      <ScrollView
+        contentContainerStyle={[styles.content, isCompact && styles.contentCompact]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.topRow, isCompact && styles.topRowCompact]}>
           <Image
             source={require('../../../assets/TOR.png')}
-            style={styles.brandImage}
+            style={[styles.brandImage, isCompact && styles.brandImageCompact]}
             accessibilityLabel="The Unpacking with Ayomiposi Balogun logo"
           />
           <View style={styles.brandCopy}>
             <Text style={styles.wordmark}>THE UNPACKING</Text>
-            <Text style={styles.greeting} numberOfLines={1}>
-              Ready to play{user?.displayName ? `, ${user.displayName}` : ''}?
+            <Text style={[styles.greeting, isCompact && styles.greetingCompact]} numberOfLines={1}>
+              {user?.displayName ? `Hi, ${user.displayName.split(' ')[0]}` : 'Ready to play?'}
             </Text>
           </View>
           <View style={styles.headerActions}>
-            <View style={styles.streakBadge}>
-              <Flame size={17} color={COLORS.orange} fill={COLORS.orangeLight} />
-              <Text style={styles.streakText}>{progress.currentDailyStreak} day{progress.currentDailyStreak === 1 ? '' : 's'}</Text>
+            <View
+              accessibilityLabel={`${progress.currentDailyStreak} day daily streak`}
+              style={[styles.streakBadge, isCompact && styles.streakBadgeCompact]}
+            >
+              <Flame size={15} color={COLORS.orange} fill={COLORS.orangeLight} />
+              <Text style={styles.streakText}>
+                {isCompact
+                  ? `${progress.currentDailyStreak}d`
+                  : `${progress.currentDailyStreak} day${progress.currentDailyStreak === 1 ? '' : 's'}`}
+              </Text>
             </View>
             <TouchableOpacity
               accessibilityRole="button"
@@ -211,50 +225,69 @@ export default function PlayScreen() {
         )}
 
         <FadeInView>
-          <View style={[styles.heroCard, { borderColor: dailyGame.categories.includes('bible') || dailyGame.categories.includes('faith') ? '#6652A6' : '#3D5879' }]}>
-            <View style={styles.heroTopline}>
-              <View style={styles.heroTag}>
-                <Text style={styles.heroTagText}>TODAY'S PICK</Text>
-              </View>
-              <Text style={styles.levelText}>LEVEL {level}</Text>
-            </View>
-            <View style={styles.heroFeature}>
-              <View style={styles.heroCopy}>
-                <Text style={styles.heroEyebrow}>A FRESH CHALLENGE</Text>
-                <Text style={styles.heroTitle}>{dailyGame.title}</Text>
-                <Text style={styles.heroSubtitle} numberOfLines={2}>{dailyGame.description}</Text>
-                <View style={styles.heroMeta}>
-                  <Clock3 size={13} color="#C8CBD3" />
-                  <Text style={styles.heroMetaText}>{dailyGame.duration}</Text>
-                  <View style={styles.heroMetaDot} />
-                  <Text style={styles.heroMetaText}>{dailyGame.format.replaceAll('-', ' ')}</Text>
+          <View style={styles.heroStack}>
+            <View style={styles.heroCardBack} pointerEvents="none" />
+            <View style={[styles.heroCard, isCompact && styles.heroCardCompact]}>
+              <SunburstRays size={220} color="rgba(255,255,255,0.05)" rays={14} style={styles.heroRays} />
+              <View style={styles.heroGlow} pointerEvents="none" />
+              <View style={styles.heroTopline}>
+                <View style={styles.heroTag}>
+                  <View style={styles.heroTagDot} />
+                  <Text style={styles.heroTagText}>TODAY'S PICK</Text>
+                </View>
+                <View style={styles.levelBadge}>
+                  <Text style={styles.levelText}>LEVEL {level}</Text>
                 </View>
               </View>
-              <View style={styles.heroArtwork}>
-                <View style={styles.heroArtworkRing} />
-                <Text style={styles.heroEmoji}>{dailyGame.emoji}</Text>
+              <View style={[styles.heroFeature, isCompact && styles.heroFeatureCompact]}>
+                <View style={styles.heroCopy}>
+                  <Text style={styles.heroEyebrow}>A FRESH CHALLENGE</Text>
+                  <Text style={[styles.heroTitle, isCompact && styles.heroTitleCompact]}>{dailyGame.title}</Text>
+                  <Text style={styles.heroSubtitle} numberOfLines={2}>{dailyGame.description}</Text>
+                  <View style={styles.heroMeta}>
+                    <Clock3 size={13} color={COLORS.darkMuted} />
+                    <Text style={styles.heroMetaText}>{dailyGame.duration}</Text>
+                    <View style={styles.heroMetaDot} />
+                    <Text style={styles.heroMetaText}>{dailyGame.format.replaceAll('-', ' ')}</Text>
+                  </View>
+                </View>
+                <View style={[styles.heroArtwork, isCompact && styles.heroArtworkCompact]}>
+                  <View style={[styles.heroArtworkRing, isCompact && styles.heroArtworkRingCompact]} />
+                  <GameIcon
+                    id={dailyGame.id}
+                    size={isCompact ? 56 : 68}
+                    iconSize={isCompact ? 28 : 34}
+                    inverted
+                    style={styles.heroVectorTile}
+                  />
+                </View>
               </View>
+              <View style={styles.heroProgressWrap}>
+                <View style={styles.heroProgressRow}>
+                  <Text style={styles.levelProgressLabel}>XP Progress</Text>
+                  <Text
+                    accessibilityRole="progressbar"
+                    accessibilityLabel={`Level ${level} progress`}
+                    accessibilityValue={{ min: 0, max: XP_PER_LEVEL, now: levelXp }}
+                    style={styles.levelProgress}
+                  >
+                    {levelXp} / {XP_PER_LEVEL} to Lv {level + 1}
+                  </Text>
+                </View>
+                <View style={styles.levelTrack}>
+                  <View style={[styles.levelFill, { width: `${Math.max(4, Math.min(100, (levelXp / XP_PER_LEVEL) * 100))}%` }]} />
+                </View>
+              </View>
+              <GameButton
+                label="Play today’s pick"
+                variant="primary"
+                haptic={false}
+                style={styles.heroButton}
+                leftIcon={<Play size={16} color={COLORS.white} fill={COLORS.white} />}
+                rightIcon={<ChevronRight size={17} color={COLORS.white} />}
+                onPress={() => playGame(dailyGame.id)}
+              />
             </View>
-            <View style={styles.levelTrack}>
-              <View style={[styles.levelFill, { width: `${Math.min(100, (levelXp / XP_PER_LEVEL) * 100)}%` }]} />
-            </View>
-            <Text
-              accessibilityRole="progressbar"
-              accessibilityLabel={`Level ${level} progress`}
-              accessibilityValue={{ min: 0, max: XP_PER_LEVEL, now: levelXp }}
-              style={styles.levelProgress}
-            >
-              {levelXp} / {XP_PER_LEVEL} XP to level {level + 1}
-            </Text>
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.primaryButton}
-              onPress={() => playGame(dailyGame.id)}
-            >
-              <Play size={16} color={COLORS.white} fill={COLORS.white} />
-              <Text style={styles.primaryButtonText}>Play today’s pick</Text>
-              <ChevronRight size={17} color={COLORS.white} />
-            </TouchableOpacity>
           </View>
         </FadeInView>
 
@@ -305,62 +338,70 @@ export default function PlayScreen() {
         )}
 
         <View style={styles.sectionHeading}>
-          <View>
+          <View style={styles.sectionHeadingCopy}>
             <Text style={styles.sectionTitle}>Picked for you</Text>
             <Text style={styles.sectionSubtitle}>Games you’ve played least, so there’s always something new.</Text>
           </View>
-          <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(tabs)/games')}>
+          <TouchableOpacity accessibilityRole="button" style={styles.seeAllButton} onPress={() => router.push('/(tabs)/games')}>
             <Text style={styles.seeAll}>See all</Text>
+            <ChevronRight size={14} color={COLORS.blueDark} />
           </TouchableOpacity>
         </View>
-        <View style={styles.gameList}>
-          {suggestedGames.map(game => (
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={`Play ${game.title}`}
-              key={game.id}
-              style={styles.gameRow}
-              onPress={() => playGame(game.id)}
-            >
-              <View style={styles.gameEmojiWrap}><Text style={styles.gameEmoji}>{game.emoji}</Text></View>
-              <View style={styles.gameCopy}>
-                <Text style={styles.gameTitle}>{game.title}</Text>
-                <Text style={styles.gameMeta}>
-                  {gamesPlayedById[game.id]
-                    ? `Played ${gamesPlayedById[game.id]} time${gamesPlayedById[game.id] === 1 ? '' : 's'} · `
-                    : 'New to you · '}
-                  {game.duration} · {game.format.replaceAll('-', ' ')}
+        <View style={styles.gameGrid}>
+          {suggestedGames.map(game => {
+            const spec = getGameIconSpec(game.id);
+            const playedCount = gamesPlayedById[game.id] ?? 0;
+            return (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`Play ${game.title}`}
+                activeOpacity={0.82}
+                key={game.id}
+                style={styles.gameTile}
+                onPress={() => playGame(game.id)}
+              >
+                <View style={styles.gameTileTop}>
+                  <GameIcon id={game.id} size={42} />
+                  <View style={styles.gameArrowWrap}>
+                    <ArrowUpRight size={15} color={spec.tone.fg} />
+                  </View>
+                </View>
+                <Text style={styles.gameTitle} numberOfLines={2}>{game.title}</Text>
+                <Text style={styles.gameMeta} numberOfLines={1}>
+                  {playedCount ? `${playedCount}x played` : 'New'} · {game.duration}
                 </Text>
-              </View>
-              <ArrowUpRight size={17} color={COLORS.blueDark} />
-            </TouchableOpacity>
-          ))}
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
         <View style={styles.sectionHeading}>
-          <View>
+          <View style={styles.sectionHeadingCopy}>
             <Text style={styles.sectionTitle}>Recent activity</Text>
             <Text style={styles.sectionSubtitle}>Your latest rounds and personal bests.</Text>
           </View>
-          <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(tabs)/profile')}>
+          <TouchableOpacity accessibilityRole="button" style={styles.seeAllButton} onPress={() => router.push('/(tabs)/profile')}>
             <Text style={styles.seeAll}>Profile</Text>
+            <ChevronRight size={14} color={COLORS.blueDark} />
           </TouchableOpacity>
         </View>
         {recentGame ? (
           <View style={styles.recentCard}>
-            <View style={styles.recentIcon}><Clock3 size={17} color={COLORS.blueDark} /></View>
+            <View style={styles.recentIcon}><Clock3 size={18} color={COLORS.blueDark} /></View>
             <View style={styles.recentCopy}>
-              <Text style={styles.recentTitle}>{recentGame.title}</Text>
-              <Text style={styles.recentMeta}>{formatRelativeDate(recentGame.completedAt)} · {recentGame.xpEarned} XP earned</Text>
+              <Text style={styles.recentTitle} numberOfLines={1}>{recentGame.title}</Text>
+              <Text style={styles.recentMeta}>{formatRelativeDate(recentGame.completedAt)} · +{recentGame.xpEarned} XP</Text>
             </View>
             <View style={styles.recentScoreWrap}>
-              <Text style={styles.recentScore}>{recentGame.score}</Text>
-              <Text style={styles.recentBest}>BEST {progress.personalBests[recentGame.gameId] ?? recentGame.score}</Text>
+              <Text style={styles.recentScore}>{recentGame.score.toLocaleString()}</Text>
+              <Text style={styles.recentBest}>BEST {(progress.personalBests[recentGame.gameId] ?? recentGame.score).toLocaleString()}</Text>
             </View>
           </View>
         ) : (
           <View style={styles.emptyCard}>
-            <Gamepad2 size={20} color={COLORS.grayLight} />
+            <View style={styles.emptyIconWrap}>
+              <Gamepad2 size={18} color={COLORS.gray} />
+            </View>
             <Text style={styles.emptyText}>Your first round will show up here.</Text>
           </View>
         )}
@@ -368,38 +409,36 @@ export default function PlayScreen() {
           <View style={styles.categoryLine}>
             <BookOpen size={15} color={COLORS.purple} />
             <Text style={styles.categoryText}>
-              Your most-played category is <Text style={styles.categoryBold}>{formatCategoryLabel(categoryHighlight[0])}</Text> ({categoryHighlight[1].gamesPlayed} rounds).
+              Most-played category: <Text style={styles.categoryBold}>{formatCategoryLabel(categoryHighlight[0])}</Text> ({categoryHighlight[1].gamesPlayed} rounds)
             </Text>
           </View>
         )}
 
         <View style={styles.sectionHeading}>
-          <View>
+          <View style={styles.sectionHeadingCopy}>
             <Text style={styles.sectionTitle}>Leaderboard</Text>
             <Text style={styles.sectionSubtitle}>Top scores across Play Along.</Text>
           </View>
-          <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(tabs)/compete')}>
+          <TouchableOpacity accessibilityRole="button" style={styles.seeAllButton} onPress={() => router.push('/(tabs)/compete')}>
             <Text style={styles.seeAll}>View all</Text>
+            <ChevronRight size={14} color={COLORS.blueDark} />
           </TouchableOpacity>
         </View>
         <View style={styles.leaderboardCard}>
           {leaderboardLoading ? (
-            <View
-              accessibilityRole="progressbar"
-              accessibilityLabel="Loading leaderboard"
-              style={styles.leaderboardLoading}
-            >
-              <ActivityIndicator color={COLORS.primaryDark} />
-              <Text style={styles.leaderboardLoadingText}>Loading live scores…</Text>
-            </View>
+            <LeaderboardSkeleton rows={3} />
           ) : leaders.length > 0 ? leaders.map((leader, index) => (
-            <View key={leader.id} style={styles.leaderRow}>
-              <View style={[styles.rankBadge, index === 0 && styles.rankFirst]}>
-                <Text style={[styles.rankText, index === 0 && styles.rankFirstText]}>{index + 1}</Text>
-              </View>
+            <View key={leader.id} style={[styles.leaderRow, index < leaders.length - 1 && styles.leaderRowDivider]}>
+              {index < 3 ? (
+                <TrophyBadge rank={(index + 1) as 1 | 2 | 3} size={30} />
+              ) : (
+                <View style={styles.rankBadge}>
+                  <Text style={styles.rankText}>{index + 1}</Text>
+                </View>
+              )}
               <Text style={styles.leaderName} numberOfLines={1}>{leader.name}</Text>
               <View style={styles.leaderScoreWrap}>
-                <Trophy size={13} color={COLORS.primaryDark} />
+                <Trophy size={13} color={index === 0 ? COLORS.goldDark : COLORS.primaryDark} />
                 <Text style={styles.leaderScore}>{leader.score.toLocaleString()}</Text>
               </View>
             </View>
@@ -439,98 +478,144 @@ export default function PlayScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.background },
-  content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40, gap: 16 },
-  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
-  brandImage: { width: 52, height: 52, borderRadius: 13 },
-  brandCopy: { flex: 1 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  wordmark: { color: COLORS.primaryDark, fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
-  greeting: { marginTop: 3, color: COLORS.dark, fontSize: 20, lineHeight: 26, fontWeight: '900', flexShrink: 1 },
-  streakBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#FFF5E8', borderWidth: 1, borderColor: '#F8DFBF', borderRadius: 20, paddingHorizontal: 11, paddingVertical: 8 },
-  streakText: { color: '#8A4D12', fontSize: 12, fontWeight: '900' },
-  accountButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, borderRadius: 18 },
-  accountAvatar: { fontSize: 19 },
-  questionWarning: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#F0F8F3', borderWidth: 1, borderColor: '#D5EBDD', borderRadius: 14, padding: 12 },
-  warningIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: '#DFF1E5', borderRadius: 10 },
+  content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 14, paddingBottom: 32, gap: 18 },
+  contentCompact: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 24, gap: 15 },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 2 },
+  topRowCompact: { gap: 10 },
+  brandImage: { width: 48, height: 48, borderRadius: 13 },
+  brandImageCompact: { width: 42, height: 42, borderRadius: 12 },
+  brandCopy: { flex: 1, minWidth: 0 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 7, flexShrink: 0 },
+  wordmark: { color: COLORS.primaryDark, fontSize: 10, fontWeight: '700', letterSpacing: 1.4 },
+  greeting: { marginTop: 1, color: COLORS.dark, fontSize: 19, lineHeight: 24, fontWeight: '700', flexShrink: 1 },
+  greetingCompact: { fontSize: 17, lineHeight: 22 },
+  streakBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: COLORS.orangeLight, borderWidth: 1, borderColor: COLORS.orangeBorder, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 7 },
+  streakBadgeCompact: { paddingHorizontal: 9, paddingVertical: 6, gap: 4 },
+  streakText: { color: '#8A4D12', fontSize: 12, fontWeight: '700' },
+  accountButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 20, ...SHADOWS.sm },
+  accountAvatar: { fontSize: 20 },
+  questionWarning: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: COLORS.greenLight, borderWidth: 1, borderColor: COLORS.greenBorder, borderRadius: 16, padding: 13 },
+  warningIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surface, borderRadius: 10 },
   warningCopy: { flex: 1, gap: 2 },
-  warningTitle: { color: COLORS.greenDark, fontSize: 12, fontWeight: '900' },
-  questionWarningText: { color: '#476454', fontSize: 11, lineHeight: 16 },
-  heroCard: { overflow: 'hidden', backgroundColor: COLORS.dark, borderWidth: 1, borderRadius: 24, padding: 22, shadowColor: '#171A24', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.16, shadowRadius: 20, elevation: 7 },
-  heroTopline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  heroTag: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.white, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 6 },
-  heroTagText: { color: COLORS.dark, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
-  levelText: { color: '#C8CBD3', fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
-  heroFeature: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 18 },
-  heroCopy: { flex: 1 },
-  heroEyebrow: { color: '#F8C96A', fontSize: 9, fontWeight: '900', letterSpacing: 1 },
-  heroTitle: { marginTop: 6, color: COLORS.white, fontSize: 28, lineHeight: 34, fontWeight: '900' },
-  heroSubtitle: { marginTop: 6, maxWidth: 430, color: '#CDD0D8', fontSize: 13, lineHeight: 19 },
-  heroMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 11 },
-  heroMetaText: { color: '#C8CBD3', fontSize: 10, fontWeight: '700', textTransform: 'capitalize' },
-  heroMetaDot: { width: 3, height: 3, borderRadius: 2, backgroundColor: '#747A88', marginHorizontal: 2 },
-  heroArtwork: { width: 92, height: 92, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8C96A', borderRadius: 28, transform: [{ rotate: '4deg' }] },
-  heroArtworkRing: { position: 'absolute', width: 68, height: 68, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(23,26,36,0.12)' },
-  heroEmoji: { fontSize: 45, transform: [{ rotate: '-4deg' }] },
-  firstPlayGuide: { backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 20, padding: SPACING.md, gap: SPACING.sm, ...SHADOWS.sm },
+  warningTitle: { color: COLORS.greenDark, fontSize: 12, fontWeight: '700' },
+  questionWarningText: { color: '#3E5E4B', fontSize: 11, lineHeight: 16 },
+  heroStack: { position: 'relative', paddingBottom: 6 },
+  heroCardBack: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+    bottom: 0,
+    height: 36,
+    borderRadius: 20,
+    backgroundColor: '#2B3144',
+    borderWidth: 1,
+    borderColor: '#1E2230',
+  },
+  heroCard: { overflow: 'hidden', position: 'relative', backgroundColor: COLORS.dark, borderWidth: 1, borderBottomWidth: 4, borderColor: COLORS.darkBorder, borderBottomColor: '#0B0D14', borderRadius: 24, padding: 22, ...SHADOWS.lg },
+  heroCardCompact: { padding: 18, borderRadius: 22 },
+  heroGlow: { position: 'absolute', top: -60, right: -40, width: 200, height: 200, borderRadius: 100, backgroundColor: 'rgba(201, 42, 55, 0.22)' },
+  heroRays: { top: -50, right: -50 },
+  heroTopline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  heroTag: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.white, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  heroTagDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.primary },
+  heroTagText: { color: COLORS.dark, fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
+  levelBadge: { backgroundColor: COLORS.darkSurface, borderWidth: 1, borderColor: COLORS.darkBorder, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  levelText: { color: '#DCE1EC', fontSize: 11, fontWeight: '700', letterSpacing: 0.6, ...TABULAR_NUMS },
+  heroFeature: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 18 },
+  heroFeatureCompact: { gap: 12, marginTop: 15 },
+  heroCopy: { flex: 1, minWidth: 0 },
+  heroEyebrow: { color: COLORS.gold, fontSize: 11, fontWeight: '700', letterSpacing: 1.1 },
+  heroTitle: { marginTop: 5, color: COLORS.white, fontSize: 27, lineHeight: 33, fontWeight: '700', letterSpacing: -0.4 },
+  heroTitleCompact: { fontSize: 23, lineHeight: 28 },
+  heroSubtitle: { marginTop: 6, maxWidth: 420, color: '#CBD1DF', fontSize: 13, lineHeight: 19 },
+  heroMeta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 12 },
+  heroMetaText: { color: COLORS.darkMuted, fontSize: 12, fontWeight: '600', textTransform: 'capitalize' },
+  heroMetaDot: { width: 3, height: 3, borderRadius: 2, backgroundColor: '#5F677D', marginHorizontal: 2 },
+  heroArtwork: { width: 88, height: 88, flexShrink: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.gold, borderRadius: 26, borderWidth: 1, borderBottomWidth: 4, borderColor: '#DDA028', borderBottomColor: '#B57B12', transform: [{ rotate: '4deg' }], ...SHADOWS.md },
+  heroArtworkCompact: { width: 72, height: 72, borderRadius: 22 },
+  heroArtworkRing: { position: 'absolute', width: 76, height: 76, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(22,25,35,0.1)' },
+  heroArtworkRingCompact: { width: 60, height: 60, borderRadius: 18 },
+  heroVectorTile: { transform: [{ rotate: '-4deg' }] },
+  heroProgressWrap: { marginTop: 20, gap: 7, backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.09)', borderRadius: 14, paddingHorizontal: 13, paddingVertical: 11 },
+  heroProgressRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  levelProgressLabel: { color: '#CBD1DF', fontSize: 12, fontWeight: '600' },
+  levelProgress: { color: COLORS.white, fontSize: 12, fontWeight: '700', ...TABULAR_NUMS },
+  levelTrack: { height: 8, backgroundColor: '#2E3446', borderRadius: 999, overflow: 'hidden' },
+  levelFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 999 },
+  heroButton: { marginTop: 14 },
+  firstPlayGuide: { backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 20, padding: SPACING.lg, gap: SPACING.md, ...SHADOWS.sm },
   guideHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm },
-  guideTitleWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
-  guideIcon: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 11 },
-  guideTitle: { flex: 1, color: COLORS.dark, fontSize: 14, fontWeight: '900' },
-  guideDismiss: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: COLORS.background },
-  guideDescription: { color: COLORS.gray, fontSize: 12, lineHeight: 18 },
-  guideSteps: { gap: 7, paddingVertical: 2 },
-  guideStep: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  guideStepIcon: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.background, borderRadius: 9 },
-  guideStepText: { color: COLORS.dark, fontSize: 12, fontWeight: '700' },
-  guideButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: COLORS.primary, borderRadius: 13, marginTop: 2 },
-  guideButtonText: { color: COLORS.white, fontSize: 13, fontWeight: '900' },
-  levelTrack: { height: 7, marginTop: 18, backgroundColor: '#343844', borderRadius: 7, overflow: 'hidden' },
-  levelFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 7 },
-  levelProgress: { marginTop: 7, color: '#C8CBD3', fontSize: 11, fontWeight: '700' },
-  primaryButton: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 16, backgroundColor: COLORS.primary, borderRadius: 13 },
-  primaryButtonText: { color: COLORS.white, fontSize: 13, fontWeight: '900' },
-  sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
-  sectionTitle: { color: COLORS.dark, fontSize: 19, lineHeight: 24, fontWeight: '900' },
-  sectionSubtitle: { marginTop: 3, color: COLORS.gray, fontSize: 12, lineHeight: 17 },
-  seeAll: { color: COLORS.blueDark, fontSize: 11, fontWeight: '900' },
-  gameList: { gap: SPACING.sm },
-  gameRow: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, padding: 14 },
-  gameEmojiWrap: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.blueLight, borderRadius: 13 },
-  gameEmoji: { fontSize: 22 },
-  gameCopy: { flex: 1, gap: 3 },
-  gameTitle: { color: COLORS.dark, fontSize: 14, lineHeight: 19, fontWeight: '900' },
+  guideTitleWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  guideIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 11 },
+  guideTitle: { flex: 1, color: COLORS.dark, fontSize: 15, fontWeight: '700' },
+  guideDismiss: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: COLORS.background },
+  guideDescription: { color: COLORS.gray, fontSize: 13, lineHeight: 19 },
+  guideSteps: { gap: 8, paddingVertical: 2 },
+  guideStep: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  guideStepIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.background, borderRadius: 10 },
+  guideStepText: { color: COLORS.dark, fontSize: 13, fontWeight: '600' },
+  guideButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: COLORS.dark, borderRadius: 13, marginTop: 2 },
+  guideButtonText: { color: COLORS.white, fontSize: 13, fontWeight: '700' },
+  sectionHeading: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginTop: 4 },
+  sectionHeadingCopy: { flex: 1, minWidth: 0 },
+  sectionTitle: { color: COLORS.dark, fontSize: 19, lineHeight: 24, fontWeight: '700', letterSpacing: -0.2 },
+  sectionSubtitle: { marginTop: 2, color: COLORS.gray, fontSize: 12, lineHeight: 17 },
+  seeAllButton: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: 4, flexShrink: 0 },
+  seeAll: { color: COLORS.blueDark, fontSize: 12, fontWeight: '700' },
+  gameGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 11 },
+  gameTile: {
+    width: '48.5%',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderBottomWidth: 3,
+    borderColor: COLORS.border,
+    borderBottomColor: COLORS.borderDark,
+    borderRadius: 18,
+    padding: 13,
+    gap: 8,
+    ...SHADOWS.sm,
+  },
+  gameTileTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  gameTitle: { color: COLORS.dark, fontSize: 14, lineHeight: 19, fontWeight: '700' },
   gameMeta: { color: COLORS.gray, fontSize: 11, textTransform: 'capitalize' },
-  recentCard: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 17, padding: SPACING.md },
-  recentIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.blueLight, borderRadius: 12 },
-  recentCopy: { flex: 1, gap: 3 },
-  recentTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
-  recentMeta: { color: COLORS.gray, fontSize: 9 },
-  recentScoreWrap: { alignItems: 'flex-end', gap: 2 },
-  recentScore: { color: COLORS.dark, fontSize: 16, fontWeight: '900' },
-  recentBest: { color: COLORS.primaryDark, fontSize: 8, fontWeight: '900' },
-  emptyCard: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, paddingHorizontal: SPACING.md },
-  emptyText: { color: COLORS.gray, fontSize: 11 },
-  categoryLine: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 2 },
-  categoryText: { color: COLORS.gray, fontSize: 10 },
-  categoryBold: { color: COLORS.dark, fontWeight: '900' },
-  leaderboardCard: { minHeight: 78, justifyContent: 'center', gap: SPACING.sm, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 17, padding: SPACING.md },
+  gameArrowWrap: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.background },
+  recentCard: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: COLORS.surface, borderWidth: 1, borderBottomWidth: 3, borderColor: COLORS.border, borderBottomColor: COLORS.borderDark, borderRadius: 18, padding: 15, ...SHADOWS.sm },
+  recentIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.blueLight, borderRadius: 13 },
+  recentCopy: { flex: 1, minWidth: 0, gap: 3 },
+  recentTitle: { color: COLORS.dark, fontSize: 14, fontWeight: '700' },
+  recentMeta: { color: COLORS.gray, fontSize: 12 },
+  recentScoreWrap: { alignItems: 'flex-end', gap: 2, flexShrink: 0 },
+  recentScore: { color: COLORS.dark, fontSize: 18, fontWeight: '700', ...TABULAR_NUMS },
+  recentBest: { color: COLORS.primaryDark, fontSize: 10, fontWeight: '700', letterSpacing: 0.4, ...TABULAR_NUMS },
+  emptyCard: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderStyle: 'dashed', borderRadius: 16, paddingHorizontal: SPACING.lg },
+  emptyIconWrap: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.background },
+  emptyText: { flex: 1, color: COLORS.gray, fontSize: 12, fontWeight: '500' },
+  categoryLine: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
+  categoryText: { flex: 1, color: COLORS.gray, fontSize: 12, lineHeight: 17 },
+  categoryBold: { color: COLORS.dark, fontWeight: '700' },
+  leaderboardCard: { minHeight: 78, justifyContent: 'center', backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 8, ...SHADOWS.sm },
   leaderboardLoading: { minHeight: 72, alignItems: 'center', justifyContent: 'center', gap: 7 },
-  leaderboardLoadingText: { color: COLORS.gray, fontSize: 11 },
-  leaderRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
-  rankBadge: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.borderLight, borderRadius: 8 },
-  rankFirst: { backgroundColor: COLORS.primaryLight },
-  rankText: { color: COLORS.gray, fontSize: 10, fontWeight: '900' },
-  rankFirstText: { color: COLORS.primaryDark },
-  leaderName: { flex: 1, color: COLORS.dark, fontSize: 11, fontWeight: '800' },
-  leaderScoreWrap: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  leaderScore: { color: COLORS.dark, fontSize: 11, fontWeight: '900' },
-  leaderboardEmptyState: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 2 },
-  leaderboardEmptyIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 12 },
+  leaderboardLoadingText: { color: COLORS.gray, fontSize: 12 },
+  leaderRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
+  leaderRowDivider: { borderBottomWidth: 1, borderBottomColor: COLORS.borderLight },
+  rankBadge: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.borderLight, borderRadius: 9 },
+  rankFirst: { backgroundColor: COLORS.goldLight, borderWidth: 1, borderColor: '#F3DC9A' },
+  rankSecond: { backgroundColor: '#EEF2F7', borderWidth: 1, borderColor: '#D6DDE8' },
+  rankThird: { backgroundColor: COLORS.orangeLight, borderWidth: 1, borderColor: COLORS.orangeBorder },
+  rankText: { color: COLORS.gray, fontSize: 12, fontWeight: '700' },
+  rankFirstText: { color: COLORS.goldDark },
+  rankSecondText: { color: '#475569' },
+  rankThirdText: { color: COLORS.orange },
+  leaderName: { flex: 1, color: COLORS.dark, fontSize: 14, fontWeight: '600' },
+  leaderScoreWrap: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  leaderScore: { color: COLORS.dark, fontSize: 13, fontWeight: '700', ...TABULAR_NUMS },
+  leaderboardEmptyState: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  leaderboardEmptyIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 13 },
   leaderboardEmptyCopy: { flex: 1, gap: 2 },
-  leaderboardEmptyTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
-  leaderboardEmpty: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
+  leaderboardEmptyTitle: { color: COLORS.dark, fontSize: 13, fontWeight: '700' },
+  leaderboardEmpty: { color: COLORS.gray, fontSize: 12, lineHeight: 17 },
   leaderboardRetry: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6, paddingVertical: 3 },
-  leaderboardRetryText: { color: COLORS.primaryDark, fontSize: 11, fontWeight: '900' },
-  footer: { alignItems: 'center', paddingTop: SPACING.md },
-  footerText: { color: COLORS.grayLight, fontSize: 8, fontWeight: '900', letterSpacing: 1.5 },
+  leaderboardRetryText: { color: COLORS.primaryDark, fontSize: 12, fontWeight: '700' },
+  footer: { alignItems: 'center', paddingTop: 12, paddingBottom: 4 },
+  footerText: { color: COLORS.grayLight, fontSize: 10, fontWeight: '700', letterSpacing: 2 },
 });

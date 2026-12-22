@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  StyleSheet,
+  StyleSheet,
+
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -9,6 +10,7 @@ import { Text } from '@/components/AppText';
 import { CheckCircle2, Clock3, XCircle } from 'lucide-react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { GameFrame, GameSummary } from '@/components/games/GameFrame';
+import { QuestionSlide, TimerBar } from '@/components/ui';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { BIBLE_BLUFF_PROMPTS, type BibleBluffPrompt } from '@/data/bible-or-bluff';
 import { useGameProgress } from '@/hooks/useGameProgress';
@@ -196,11 +198,8 @@ export default function BibleOrBluffScreen() {
         </View>
       ) : prompt ? (
         <>
-          <View style={styles.timerCard}>
-            <Clock3 size={18} color={timeLeft <= 3 ? COLORS.red : COLORS.blueDark} />
-            <Text style={[styles.timerText, timeLeft <= 3 && styles.timerUrgent]}>{timeLeft}s</Text>
-            <Text style={styles.timerHint}>Choose True or False</Text>
-          </View>
+          <TimerBar timeLeft={timeLeft} totalTime={ROUND_SECONDS} label="Choose True or False" />
+          <QuestionSlide slideKey={questionIndex} style={{ gap: SPACING.lg }}>
           <View style={styles.statementCard}>
             <Text style={styles.eyebrow}>BIBLE OR BLUFF</Text>
             <Text style={styles.statement}>{prompt.statement}</Text>
@@ -256,6 +255,7 @@ export default function BibleOrBluffScreen() {
             </View>
           )}
           <Text style={styles.footnote}>Questions use direct passages and references; nuanced claims belong in “Is It Biblical?”</Text>
+          </QuestionSlide>
         </>
       ) : null}
     </GameFrame>
@@ -293,15 +293,18 @@ const styles = StyleSheet.create({
   choiceRow: { flexDirection: 'row', gap: SPACING.md },
   choiceButton: {
     flex: 1,
-    minHeight: 56,
+    minHeight: 60,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: SPACING.sm,
     backgroundColor: COLORS.surface,
     borderWidth: 1.5,
+    borderBottomWidth: 4,
     borderColor: COLORS.border,
+    borderBottomColor: COLORS.borderDark,
     borderRadius: 16,
+    ...SHADOWS.sm,
   },
   selectedChoice: { borderColor: COLORS.blue, backgroundColor: COLORS.blueLight },
   correctChoice: { borderColor: COLORS.green, backgroundColor: COLORS.greenLight },

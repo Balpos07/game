@@ -1,16 +1,17 @@
 import React, { useRef, useState } from 'react';
 import {
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '@/components/AppText';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, CheckCircle2, ChevronRight, RotateCcw, Trophy, XCircle } from 'lucide-react-native';
-import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
+import { COLORS, SHADOWS, SPACING, TABULAR_NUMS } from '@/constants/theme';
 import { GameSummary } from '@/components/games/GameFrame';
+import { QuestionSlide } from '@/components/ui';
 import { useGameProgress } from '@/hooks/useGameProgress';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
 import {
@@ -184,7 +185,7 @@ export default function IsItBiblicalScreen() {
   if (!statement) return null;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.safeArea}>
       <View style={styles.topBar}>
         <TouchableOpacity
           accessibilityRole="button"
@@ -204,53 +205,15 @@ export default function IsItBiblicalScreen() {
         </View>
       </View>
 
-      {finished ? (
-        <ScrollView contentContainerStyle={styles.finishedContent}>
-          <View style={styles.finishIcon}>
-            <Trophy size={34} color={COLORS.primaryDark} />
-          </View>
-          <Text style={styles.finishTitle}>Round complete!</Text>
-          <Text style={styles.finishSubtitle}>You classified {correctCount} of {statements.length} statements correctly.</Text>
-          <View style={styles.finalScoreCard}>
-            <Text style={styles.finalScoreLabel}>FINAL SCORE</Text>
-            <Text style={styles.finalScore}>{score}</Text>
-            <Text style={styles.xpText}>+{earnedXp} Play Along XP</Text>
-          </View>
-          <View style={styles.statsRow}>
-            <View style={styles.statBox}>
-              <Text style={styles.statValue}>{correctCount}/{statements.length}</Text>
-              <Text style={styles.statLabel}>Correct</Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={styles.statValue}>{Math.round((correctCount / statements.length) * 100)}%</Text>
-              <Text style={styles.statLabel}>Accuracy</Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={styles.statValue}>{bestStreak}</Text>
-              <Text style={styles.statLabel}>Best streak</Text>
-            </View>
-          </View>
-          <TouchableOpacity accessibilityRole="button" style={styles.primaryButton} onPress={restart}>
-            <RotateCcw size={17} color={COLORS.white} />
-            <Text style={styles.primaryButtonText}>Play another round</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            accessibilityRole="button"
-            style={styles.secondaryButton}
-            onPress={() => router.replace('/(tabs)/games')}
-          >
-            <Text style={styles.secondaryButtonText}>Back to Games</Text>
-          </TouchableOpacity>
-        </ScrollView>
-      ) : (
-        <ScrollView contentContainerStyle={styles.gameContent}>
-          <View style={styles.progressRow}>
-            <Text style={styles.progressText}>STATEMENT {questionIndex + 1} OF {statements.length}</Text>
-            <Text style={styles.pointsHint}>+{POINTS_PER_CORRECT_ANSWER} points</Text>
-          </View>
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${((questionIndex + 1) / statements.length) * 100}%` }]} />
-          </View>
+      <ScrollView contentContainerStyle={styles.gameContent} showsVerticalScrollIndicator={false}>
+        <View style={styles.progressRow}>
+          <Text style={styles.progressText}>STATEMENT {questionIndex + 1} OF {statements.length}</Text>
+          <Text style={styles.pointsHint}>+{POINTS_PER_CORRECT_ANSWER} points</Text>
+        </View>
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${((questionIndex + 1) / statements.length) * 100}%` }]} />
+        </View>
+        <QuestionSlide slideKey={questionIndex} style={{ gap: SPACING.lg }}>
 
           <View style={styles.statementCard}>
             <Text style={styles.cardEyebrow}>WHAT DOES THE TEXT SAY?</Text>
@@ -323,8 +286,8 @@ export default function IsItBiblicalScreen() {
               </TouchableOpacity>
             </View>
           )}
-        </ScrollView>
-      )}
+        </QuestionSlide>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -359,11 +322,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     backgroundColor: COLORS.primaryLight,
+    borderWidth: 1,
+    borderColor: COLORS.primaryBorder,
     borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
   },
-  scoreBadgeText: { fontSize: 13, fontWeight: '900', color: COLORS.dark },
+  scoreBadgeText: { fontSize: 13, fontWeight: '700', color: COLORS.dark, ...TABULAR_NUMS },
   gameContent: { width: '100%', maxWidth: 760, alignSelf: 'center', flexGrow: 1, padding: SPACING.lg, gap: SPACING.lg },
   progressRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   progressText: { color: COLORS.gray, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
@@ -384,15 +349,18 @@ const styles = StyleSheet.create({
   cardHint: { marginTop: SPACING.md, fontSize: 12, lineHeight: 17, color: '#CDD0D8', textAlign: 'center' },
   choices: { gap: SPACING.sm },
   choiceButton: {
-    minHeight: 54,
+    minHeight: 58,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: COLORS.surface,
     borderWidth: 1.5,
+    borderBottomWidth: 4,
     borderColor: COLORS.border,
-    borderRadius: 15,
+    borderBottomColor: COLORS.borderDark,
+    borderRadius: 16,
     paddingHorizontal: SPACING.lg,
+    ...SHADOWS.sm,
   },
   choiceSelected: { borderColor: COLORS.blue, backgroundColor: COLORS.blueLight },
   choiceIncorrect: { borderColor: COLORS.red, backgroundColor: COLORS.redLight },

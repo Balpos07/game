@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/TOR.png",
     "scheme": "triviaquest",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "splash": {
       "image": "./assets/TOR.png",
       "resizeMode": "contain",

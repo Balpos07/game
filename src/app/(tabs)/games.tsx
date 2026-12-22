@@ -1,16 +1,28 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  SafeAreaView,
+  Platform,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '@/components/AppText';
 import { useRouter } from 'expo-router';
 import { ChevronDown, ChevronUp, Lock, Play, Search, SlidersHorizontal, X } from 'lucide-react-native';
-import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
+import { COLORS, LAYOUT, SHADOWS, SPACING } from '@/constants/theme';
+import { GameIcon, SunburstRays } from '@/components/ui';
+
+const FEATURED_POSTER_IDS = ['trivia-sprint', 'who-am-i', 'is-it-biblical', 'bible-a-z'] as const;
+
+const POSTER_THEMES: Record<string, { bg: string; lip: string; pillBg: string }> = {
+  'trivia-sprint': { bg: '#1B4B9A', lip: '#12326B', pillBg: 'rgba(255,255,255,0.18)' },
+  'who-am-i': { bg: '#5830A8', lip: '#3B1F74', pillBg: 'rgba(255,255,255,0.18)' },
+  'is-it-biblical': { bg: '#A62330', lip: '#721620', pillBg: 'rgba(255,255,255,0.18)' },
+  'bible-a-z': { bg: '#176640', lip: '#0E432A', pillBg: 'rgba(255,255,255,0.18)' },
+};
 import { GAME_CATALOG, GAME_CATEGORIES, GAME_FORMATS, type GameCategory, type GameDifficulty } from '@/data/games';
 import { useQuestionBank } from '@/hooks/useQuestionBank';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
@@ -21,22 +33,25 @@ type DifficultyFilter = GameDifficulty | 'all';
 function getGameTone(game: (typeof GAME_CATALOG)[number]) {
   const category = game.categories[0];
   if (category === 'faith' || category === 'bible') {
-    return { background: '#F3EEFF', accent: '#7252B5' };
+    return { background: COLORS.purpleLight, accent: '#6D42C7' };
   }
   if (category === 'culture' || category === 'history') {
-    return { background: '#FFF3E5', accent: '#B86B20' };
+    return { background: COLORS.orangeLight, accent: '#B85D14' };
   }
   if (category === 'technology' || category === 'general') {
-    return { background: '#EAF3FF', accent: '#3972BA' };
+    return { background: COLORS.blueLight, accent: COLORS.blueDark };
   }
   if (category === 'relationships') {
-    return { background: '#EAF7F0', accent: '#36815A' };
+    return { background: COLORS.greenLight, accent: COLORS.greenDark };
   }
-  return { background: '#FFF0F1', accent: COLORS.primary };
+  return { background: COLORS.primaryLight, accent: COLORS.primary };
 }
 
 export default function GamesScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isCompact = width < 420;
+  const isWide = width >= LAYOUT.desktopBreakpoint;
   const { questions, ready, error: questionError } = useQuestionBank();
   const { playClick } = useSoundEffects();
   const { startQuiz } = useQuizStore();
@@ -44,6 +59,7 @@ export default function GamesScreen() {
   const [format, setFormat] = useState<(typeof GAME_FORMATS)[number]['id']>('all');
   const [difficulty, setDifficulty] = useState<DifficultyFilter>('all');
   const [search, setSearch] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const searchTerm = search.trim().toLowerCase().replace(/[-_]/g, ' ');
 
@@ -85,12 +101,25 @@ export default function GamesScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Game Library</Text>
-        <Text style={styles.headerSubtitle}>Pick a way to think, play and unpack.</Text>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
+      <View style={[styles.header, isCompact && styles.headerCompact, isWide && styles.wideContainer]}>
+        <View style={styles.headerTopRow}>
+          <View style={styles.headerCopy}>
+            <Text style={styles.headerEyebrow}>PLAY &amp; DISCOVER</Text>
+            <Text style={[styles.headerTitle, isCompact && styles.headerTitleCompact]}>Game Library</Text>
+            <Text style={styles.headerSubtitle}>Pick a way to think, play and unpack.</Text>
+          </View>
+          <View style={styles.countBadge}>
+            <Text style={styles.countBadgeText}>{GAME_CATALOG.filter(g => g.available).length} ready</Text>
+          </View>
+        </View>
       </View>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.content, isCompact && styles.contentCompact, isWide && styles.wideContainer]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+      >
         {!ready && !questionError && (
           <View
             accessibilityRole="progressbar"
@@ -110,13 +139,15 @@ export default function GamesScreen() {
             </View>
           </View>
         )}
-        <View style={styles.searchBox}>
-          <Search size={18} color={COLORS.gray} />
+        <View style={[styles.searchBox, searchFocused && styles.searchBoxFocused]}>
+          <Search size={18} color={searchFocused ? COLORS.primaryDark : COLORS.gray} />
           <TextInput
             accessibilityLabel="Search games"
             style={styles.searchInput}
             value={search}
             onChangeText={setSearch}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
             placeholder="Search games, topics or formats"
             placeholderTextColor={COLORS.grayLight}
             returnKeyType="search"
@@ -152,7 +183,12 @@ export default function GamesScreen() {
               : <ChevronDown size={15} color={COLORS.gray} />}
           </TouchableOpacity>
         </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.filterScroll}
+          contentContainerStyle={styles.filterRow}
+        >
           <FilterPill label="Everything" selected={category === 'all'} onPress={() => setCategory('all')} />
           {GAME_CATEGORIES.map(item => (
             <FilterPill
@@ -168,7 +204,12 @@ export default function GamesScreen() {
           <View style={styles.advancedFilters}>
             <View style={styles.filterGroup}>
               <Text style={styles.filterGroupTitle}>Game format</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+              <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.filterScroll}
+          contentContainerStyle={styles.filterRow}
+        >
                 {GAME_FORMATS.map(item => (
                   <FilterPill
                     key={item.id}
@@ -192,6 +233,58 @@ export default function GamesScreen() {
                 ))}
               </View>
             </View>
+          </View>
+        )}
+
+        {!hasFilters && ready && (
+          <View style={styles.featuredSection}>
+            <Text style={styles.sectionTitle}>Featured games</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.posterScroll}
+              contentContainerStyle={styles.posterRow}
+            >
+              {FEATURED_POSTER_IDS.map(id => {
+                const game = GAME_CATALOG.find(item => item.id === id);
+                if (!game) return null;
+                const theme = POSTER_THEMES[id];
+                return (
+                  <TouchableOpacity
+                    key={id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Play featured game ${game.title}`}
+                    activeOpacity={0.86}
+                    style={[
+                      styles.posterCard,
+                      { backgroundColor: theme.bg, borderBottomColor: theme.lip },
+                    ]}
+                    onPress={() => {
+                      if (game.id === 'trivia-sprint') {
+                        startTrivia();
+                      } else {
+                        playClick();
+                        router.push({ pathname: '/games/[mode]', params: { mode: game.id } });
+                      }
+                    }}
+                  >
+                    <SunburstRays size={160} color="rgba(255,255,255,0.08)" rays={10} style={styles.posterRays} />
+                    <View style={styles.posterTop}>
+                      <GameIcon id={game.id} size={40} iconSize={20} inverted />
+                      <View style={[styles.posterPill, { backgroundColor: theme.pillBg }]}>
+                        <Text style={styles.posterPillText}>{game.duration}</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.posterTitle} numberOfLines={1}>{game.title}</Text>
+                    <Text style={styles.posterDesc} numberOfLines={2}>{game.description}</Text>
+                    <View style={styles.posterPlayRow}>
+                      <Play size={13} color={COLORS.white} fill={COLORS.white} />
+                      <Text style={styles.posterPlayText}>Play now</Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
           </View>
         )}
 
@@ -230,52 +323,68 @@ export default function GamesScreen() {
               <Text style={styles.resetButtonText}>Reset search and filters</Text>
             </TouchableOpacity>
           </View>
-        ) : games.map(game => {
-          const canPlay = game.available && ready;
-          const tone = getGameTone(game);
-          return (
-            <View key={game.id} style={[styles.gameCard, { borderLeftColor: tone.accent }, !game.available && styles.comingSoonCard]}>
-              <View style={[styles.gameIcon, { backgroundColor: tone.background }]}>
-                <Text style={styles.gameEmoji}>{game.emoji}</Text>
-              </View>
-              <View style={styles.gameCopy}>
-                <View style={styles.gameTitleRow}>
-                  <Text style={[styles.gameTitle, { color: tone.accent }]} numberOfLines={1}>{game.title}</Text>
-                  {!game.available && (
-                    <View style={styles.statusPill}>
-                      <Text style={styles.statusText}>COMING SOON</Text>
+        ) : (
+          <View style={[styles.gamesGrid, isWide && styles.gamesGridWide]}>
+            {games.map(game => {
+              const canPlay = game.available && ready;
+              const tone = getGameTone(game);
+              return (
+                <View
+                  key={game.id}
+                  style={[
+                    styles.gameCard,
+                    isWide && styles.gameCardWide,
+                    { borderLeftColor: tone.accent },
+                    !game.available && styles.comingSoonCard,
+                  ]}
+                >
+                  <GameIcon id={game.id} size={48} />
+                  <View style={styles.gameCopy}>
+                    <View style={styles.gameTitleRow}>
+                      <Text style={styles.gameTitle} numberOfLines={1}>{game.title}</Text>
+                      {!game.available && (
+                        <View style={styles.statusPill}>
+                          <Text style={styles.statusText}>SOON</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text style={styles.gameDescription} numberOfLines={2}>{game.description}</Text>
+                    <View style={styles.gameMetaRow}>
+                      <Text style={[styles.gameMetaTag, { color: tone.accent, backgroundColor: tone.background }]}>
+                        {game.format.replaceAll('-', ' ')}
+                      </Text>
+                      <Text style={styles.gameMeta}>
+                        {game.difficulty} · {game.duration}
+                      </Text>
+                    </View>
+                  </View>
+                  {canPlay ? (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Play ${game.title}`}
+                      activeOpacity={0.85}
+                      style={[styles.playButton, { backgroundColor: tone.accent }]}
+                      onPress={() => {
+                        if (game.id === 'trivia-sprint') {
+                          startTrivia();
+                        } else {
+                          playClick();
+                          router.push({ pathname: '/games/[mode]', params: { mode: game.id } });
+                        }
+                      }}
+                    >
+                      <Play size={17} color={COLORS.white} fill={COLORS.white} />
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={styles.lockIcon}>
+                      <Lock size={16} color={COLORS.gray} />
                     </View>
                   )}
                 </View>
-                <Text style={styles.gameDescription} numberOfLines={2}>{game.description}</Text>
-                <Text style={styles.gameMeta}>
-                  {game.format.replaceAll('-', ' ')} · {game.difficulty} · {game.duration}
-                </Text>
-              </View>
-              {canPlay ? (
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={`Play ${game.title}`}
-                  style={[styles.playButton, { backgroundColor: tone.accent }]}
-                  onPress={() => {
-                    if (game.id === 'trivia-sprint') {
-                      startTrivia();
-                    } else {
-                      playClick();
-                      router.push({ pathname: '/games/[mode]', params: { mode: game.id } });
-                    }
-                  }}
-                >
-                  <Play size={18} color={COLORS.white} fill={COLORS.white} />
-                </TouchableOpacity>
-              ) : (
-                <View style={styles.lockIcon}>
-                  <Lock size={16} color={COLORS.gray} />
-                </View>
-              )}
-            </View>
-          );
-        })}
+              );
+            })}
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -303,128 +412,238 @@ function FilterPill({
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.background },
+  safeArea: { flex: 1, backgroundColor: COLORS.surface },
   header: {
     width: '100%',
     maxWidth: 760,
     alignSelf: 'center',
     paddingHorizontal: 20,
     paddingTop: 18,
-    paddingBottom: 16,
-    backgroundColor: COLORS.background,
+    paddingBottom: 14,
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
-  headerTitle: { fontSize: 24, lineHeight: 30, fontWeight: '900', color: COLORS.dark },
-  headerSubtitle: { marginTop: 4, fontSize: 13, color: COLORS.gray, fontWeight: '600' },
-  questionWarning: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#F0F8F3', borderWidth: 1, borderColor: '#D5EBDD', borderRadius: 14, padding: 12 },
+  headerCompact: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 12,
+  },
+  headerTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  headerCopy: { flex: 1, minWidth: 0 },
+  headerEyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.3, color: COLORS.primaryDark },
+  headerTitle: { marginTop: 2, fontSize: 24, lineHeight: 30, fontWeight: '700', color: COLORS.dark, letterSpacing: -0.3 },
+  headerTitleCompact: { fontSize: 22, lineHeight: 27 },
+  headerSubtitle: { marginTop: 2, fontSize: 13, color: COLORS.gray, fontWeight: '500' },
+  countBadge: { backgroundColor: COLORS.primaryLight, borderWidth: 1, borderColor: COLORS.primaryBorder, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
+  countBadgeText: { color: COLORS.primaryDark, fontSize: 11, fontWeight: '700' },
+  questionWarning: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: COLORS.greenLight, borderWidth: 1, borderColor: COLORS.greenBorder, borderRadius: 14, padding: 13 },
   questionLoading: { minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.sm, backgroundColor: COLORS.surface, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border },
-  questionLoadingText: { color: COLORS.gray, fontSize: 11 },
-  offlineMark: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: '#DFF1E5', borderRadius: 9 },
-  offlineMarkText: { color: COLORS.greenDark, fontSize: 16, fontWeight: '900' },
+  questionLoadingText: { color: COLORS.gray, fontSize: 12 },
+  offlineMark: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surface, borderRadius: 9 },
+  offlineMarkText: { color: COLORS.greenDark, fontSize: 15, fontWeight: '700' },
   warningCopy: { flex: 1, gap: 2 },
-  warningTitle: { color: COLORS.greenDark, fontSize: 12, fontWeight: '900' },
-  questionWarningText: { color: '#476454', fontSize: 11, lineHeight: 16 },
-  content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 88, gap: 13, backgroundColor: COLORS.background },
+  warningTitle: { color: COLORS.greenDark, fontSize: 12, fontWeight: '700' },
+  questionWarningText: { color: '#3E5E4B', fontSize: 11, lineHeight: 16 },
+  content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32, gap: 12, backgroundColor: COLORS.background, flexGrow: 1 },
+  contentCompact: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24 },
   searchBox: {
     minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: 14,
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: COLORS.border,
     borderRadius: 15,
     ...SHADOWS.sm,
   },
-  searchInput: { flex: 1, minWidth: 0, paddingVertical: 10, color: COLORS.dark, fontSize: 13 },
+  searchBoxFocused: {
+    borderColor: COLORS.primary,
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: 10,
+    color: COLORS.dark,
+    fontSize: 14,
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', outlineWidth: 0 } as object) : {}),
+  },
   clearSearchButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: COLORS.background },
-  filterHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm, marginTop: 2 },
-  filterTitle: { fontSize: 14, fontWeight: '900', color: COLORS.dark },
-  filterToggle: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: 11, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border },
-  filterToggleActive: { backgroundColor: COLORS.primaryLight, borderColor: '#F3D0D3' },
-  filterToggleText: { color: COLORS.gray, fontSize: 11, fontWeight: '800' },
+  filterHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm, marginTop: 4 },
+  filterTitle: { fontSize: 14, fontWeight: '700', color: COLORS.dark },
+  filterToggle: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 11, borderRadius: 11, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border },
+  filterToggleActive: { backgroundColor: COLORS.primaryLight, borderColor: COLORS.primaryBorder },
+  filterToggleText: { color: COLORS.gray, fontSize: 12, fontWeight: '600' },
   filterToggleTextActive: { color: COLORS.primaryDark },
-  advancedFilters: { gap: SPACING.md, padding: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16 },
+  advancedFilters: { gap: SPACING.md, padding: SPACING.lg, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, ...SHADOWS.sm },
   filterGroup: { gap: SPACING.sm },
-  filterGroupTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '900' },
-  filterRow: { gap: SPACING.sm, paddingVertical: 2 },
+  filterGroupTitle: { color: COLORS.dark, fontSize: 12, fontWeight: '700' },
+  filterScroll: { flexGrow: 0, flexShrink: 0 },
+  filterRow: { gap: SPACING.sm, paddingVertical: 2, alignItems: 'center' },
   difficultyRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm },
   filterPill: {
-    minHeight: 34,
+    height: 36,
+    alignSelf: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 16,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 7,
+    borderRadius: 999,
+    paddingHorizontal: 14,
   },
   filterPillSelected: { backgroundColor: COLORS.dark, borderColor: COLORS.dark },
-  filterText: { color: COLORS.dark, fontSize: 12, fontWeight: '700', textTransform: 'capitalize' },
+  filterText: { color: COLORS.slate, fontSize: 12, fontWeight: '600', textTransform: 'capitalize' },
   filterTextSelected: { color: COLORS.white },
-  gamesHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm, marginTop: SPACING.sm },
+  featuredSection: {
+    gap: 10,
+    marginTop: 6,
+  },
+  posterScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  posterRow: {
+    gap: 12,
+    paddingBottom: 4,
+  },
+  posterCard: {
+    width: 224,
+    overflow: 'hidden',
+    position: 'relative',
+    borderRadius: 20,
+    borderBottomWidth: 4,
+    padding: 15,
+    gap: 8,
+    ...SHADOWS.md,
+  },
+  posterRays: {
+    top: -40,
+    right: -40,
+  },
+  posterTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  posterPill: {
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  posterPillText: {
+    color: COLORS.white,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  posterTitle: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  posterDesc: {
+    color: 'rgba(255,255,255,0.84)',
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  posterPlayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 4,
+  },
+  posterPlayText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  gamesHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm, marginTop: 8 },
   gamesHeadingCopy: { flex: 1 },
-  sectionTitle: { fontSize: 17, fontWeight: '900', color: COLORS.dark },
-  resultsText: { marginTop: 2, color: COLORS.gray, fontSize: 11 },
-  clearFiltersButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 11 },
-  clearFiltersText: { color: COLORS.primaryDark, fontSize: 11, fontWeight: '900' },
+  sectionTitle: { fontSize: 18, fontWeight: '700', color: COLORS.dark, letterSpacing: -0.2 },
+  resultsText: { marginTop: 2, color: COLORS.gray, fontSize: 12 },
+  clearFiltersButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 11, backgroundColor: COLORS.primaryLight },
+  clearFiltersText: { color: COLORS.primaryDark, fontSize: 12, fontWeight: '700' },
+  wideContainer: {
+    maxWidth: LAYOUT.wideMaxWidth,
+  },
+  gamesGrid: {
+    gap: 12,
+  },
+  gamesGridWide: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 14,
+  },
   gameCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
+    gap: 14,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
+    borderBottomWidth: 3,
     borderLeftWidth: 4,
     borderColor: COLORS.border,
+    borderBottomColor: COLORS.borderDark,
     borderRadius: 18,
-    padding: 11,
+    padding: 14,
     ...SHADOWS.sm,
   },
-  comingSoonCard: { opacity: 0.78 },
+  gameCardWide: {
+    width: '49%',
+  },
+  comingSoonCard: { opacity: 0.72 },
   gameIcon: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
+    flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.primaryLight,
-    borderRadius: 15,
+    borderRadius: 14,
   },
-  gameEmoji: { fontSize: 25 },
-  gameCopy: { flex: 1, gap: 3 },
-  gameTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: SPACING.sm },
-  gameTitle: { fontSize: 14, lineHeight: 18, fontWeight: '900', color: COLORS.dark },
+  gameEmoji: { fontSize: 24 },
+  gameCopy: { flex: 1, minWidth: 0, gap: 4 },
+  gameTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  gameTitle: { flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '700', color: COLORS.dark },
   statusPill: {
     backgroundColor: COLORS.borderLight,
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 6,
   },
-  statusText: { fontSize: 8, fontWeight: '900', color: COLORS.gray, letterSpacing: 0.4 },
-  gameDescription: { color: COLORS.gray, fontSize: 11, lineHeight: 15 },
-  gameMeta: { color: COLORS.blueDark, fontSize: 10, fontWeight: '700', textTransform: 'capitalize' },
+  statusText: { fontSize: 9, fontWeight: '700', color: COLORS.gray, letterSpacing: 0.5 },
+  gameDescription: { color: COLORS.gray, fontSize: 12, lineHeight: 17 },
+  gameMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 2 },
+  gameMetaTag: { fontSize: 10, fontWeight: '700', textTransform: 'capitalize', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, overflow: 'hidden' },
+  gameMeta: { color: COLORS.gray, fontSize: 11, fontWeight: '600', textTransform: 'capitalize' },
   playButton: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
+    flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.primary,
     borderRadius: 13,
+    borderBottomWidth: 3,
+    borderBottomColor: 'rgba(0,0,0,0.24)',
+    ...SHADOWS.sm,
   },
-  lockIcon: { width: 38, alignItems: 'center' },
+  lockIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.borderLight, borderRadius: 13 },
   emptyState: {
     alignItems: 'center',
     gap: SPACING.sm,
     backgroundColor: COLORS.surface,
-    borderRadius: 18,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: SPACING.xl,
+    padding: SPACING.xxl,
+    marginTop: 4,
   },
-  emptyIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.borderLight, borderRadius: 15 },
-  emptyTitle: { fontSize: 14, fontWeight: '800', color: COLORS.dark },
-  emptyText: { fontSize: 12, color: COLORS.gray, textAlign: 'center' },
-  resetButton: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, backgroundColor: COLORS.dark, borderRadius: 12, marginTop: 4 },
-  resetButtonText: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
+  emptyIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.borderLight, borderRadius: 16 },
+  emptyTitle: { fontSize: 15, fontWeight: '700', color: COLORS.dark },
+  emptyText: { fontSize: 12, color: COLORS.gray, textAlign: 'center', lineHeight: 18 },
+  resetButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, backgroundColor: COLORS.dark, borderRadius: 12, marginTop: 6 },
+  resetButtonText: { color: COLORS.white, fontSize: 13, fontWeight: '700' },
 });

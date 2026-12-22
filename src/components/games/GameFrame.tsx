@@ -1,18 +1,21 @@
 import React, { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  SafeAreaView,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   Share,
-  StyleSheet,
+  StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '@/components/AppText';
 import { ArrowLeft, RotateCcw, Share2, Swords, Trophy } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { collection, onSnapshot } from 'firebase/firestore';
-import { COLORS, SPACING } from '@/constants/theme';
+import { COLORS, SHADOWS, SPACING, TABULAR_NUMS } from '@/constants/theme';
+import { ConfirmModal, GameButton, ResultsCelebration } from '@/components/ui';
 import { getFirebaseDb } from '@/lib/firebase';
 import { useAuth } from '@/hooks/useAuth';
 import type { ChallengeScoreSync } from '@/hooks/useGameProgress';
@@ -28,15 +31,16 @@ type GameFrameProps = {
 
 export function GameFrame({ title, subtitle, current, total, score, children }: GameFrameProps) {
   const router = useRouter();
+  const [exitModalVisible, setExitModalVisible] = useState(false);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.safeArea}>
       <View style={styles.topBar}>
         <TouchableOpacity
           accessibilityRole="button"
           accessibilityLabel="Return to game library"
           style={styles.backButton}
-          onPress={() => router.replace('/(tabs)/games')}
+          onPress={() => setExitModalVisible(true)}
         >
           <ArrowLeft size={20} color={COLORS.dark} />
         </TouchableOpacity>
@@ -62,9 +66,33 @@ export function GameFrame({ title, subtitle, current, total, score, children }: 
           <View style={[styles.progressFill, { width: `${(Math.min(current, total) / total) * 100}%` }]} />
         </View>
       </View>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {children}
-      </ScrollView>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          showsVerticalScrollIndicator={false}
+        >
+          {children}
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      <ConfirmModal
+        visible={exitModalVisible}
+        title="Leave this round?"
+        message="Your current round progress won’t be saved if you go back now."
+        confirmLabel="Leave Round"
+        cancelLabel="Keep Playing"
+        tone="danger"
+        onConfirm={() => {
+          setExitModalVisible(false);
+          router.replace('/(tabs)/games');
+        }}
+        onCancel={() => setExitModalVisible(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -198,20 +226,17 @@ export function GameSummary({
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.summaryContent}>
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.summaryMark}>
-          <Trophy size={32} color={COLORS.primaryDark} />
-        </View>
-        <Text accessibilityRole="header" style={styles.summaryTitle}>{title}</Text>
-        <Text style={styles.summaryMessage}>{message}</Text>
-        {isCompletedRound && (
-          <View style={styles.summaryCard} accessibilityLabel={`Your score: ${score.toLocaleString()}. You earned ${xp} Play Along XP.`}>
-            <Text style={styles.summaryLabel}>YOUR SCORE</Text>
-            <Text style={styles.summaryScore}>{score.toLocaleString()}</Text>
-            <Text style={styles.summaryXp}>+{xp} Play Along XP</Text>
-          </View>
-        )}
+    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.safeArea}>
+      <ScrollView contentContainerStyle={styles.summaryContent} showsVerticalScrollIndicator={false}>
+        <ResultsCelebration
+          title={title}
+          message={message}
+          score={isCompletedRound ? score : 0}
+          xp={isCompletedRound ? xp : 0}
+          accuracy={isCompletedRound && correct !== undefined && total !== undefined && total > 0
+            ? Math.round((correct / total) * 100)
+            : undefined}
+        />
         {isCompletedRound && correct !== undefined && total !== undefined && total > 0 && (
           <View style={styles.summaryStats}>
             <View style={styles.summaryStatCard}>
@@ -234,10 +259,13 @@ export function GameSummary({
         )}
         {isCompletedRound && (
           <>
-            <TouchableOpacity accessibilityRole="button" style={styles.replayButton} onPress={onReplay}>
-              <RotateCcw size={17} color={COLORS.white} />
-              <Text style={styles.replayText}>Play Again</Text>
-            </TouchableOpacity>
+            <GameButton
+              label="Play Again"
+              variant="primary"
+              style={styles.replayButtonWrap}
+              leftIcon={<RotateCcw size={17} color={COLORS.white} />}
+              onPress={onReplay}
+            />
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityHint={user && !user.isAnonymous ? 'Opens friend challenge setup' : 'Opens account creation'}
@@ -271,6 +299,7 @@ export function GameSummary({
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.background },
+  flex: { flex: 1 },
   topBar: {
     width: '100%',
     maxWidth: 760,
@@ -295,17 +324,19 @@ const styles = StyleSheet.create({
   topTitle: { fontSize: 18, fontWeight: '900', color: COLORS.dark },
   topSubtitle: { marginTop: 2, fontSize: 11, color: COLORS.gray },
   scoreBadge: {
-    minWidth: 56,
+    minWidth: 58,
     minHeight: 40,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.primaryLight,
+    borderWidth: 1,
+    borderColor: COLORS.primaryBorder,
     borderRadius: 12,
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  scoreBadgeLabel: { color: COLORS.primaryDark, fontSize: 8, fontWeight: '900', letterSpacing: 0.6 },
-  scoreBadgeText: { fontSize: 13, fontWeight: '900', color: COLORS.dark },
+  scoreBadgeLabel: { color: COLORS.primaryDark, fontSize: 8, fontWeight: '700', letterSpacing: 0.7 },
+  scoreBadgeText: { fontSize: 14, fontWeight: '700', color: COLORS.dark, ...TABULAR_NUMS },
   progressWrap: {
     width: '100%',
     maxWidth: 760,
@@ -320,23 +351,24 @@ const styles = StyleSheet.create({
   progressFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 8 },
   content: { width: '100%', maxWidth: 760, alignSelf: 'center', flexGrow: 1, padding: SPACING.lg, gap: SPACING.lg },
   summaryContent: { width: '100%', maxWidth: 760, alignSelf: 'center', flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: SPACING.xl, paddingVertical: 32, gap: SPACING.md },
-  summaryMark: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 24 },
-  summaryTitle: { color: COLORS.dark, fontSize: 25, fontWeight: '900', textAlign: 'center', letterSpacing: -0.3 },
-  summaryMessage: { maxWidth: 480, color: COLORS.gray, fontSize: 13, textAlign: 'center', lineHeight: 20 },
+  summaryMark: { width: 76, height: 76, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryLight, borderWidth: 1.5, borderColor: COLORS.primaryBorder, borderRadius: 26, ...SHADOWS.sm },
+  summaryTitle: { color: COLORS.dark, fontSize: 26, fontWeight: '700', textAlign: 'center', letterSpacing: -0.4 },
+  summaryMessage: { maxWidth: 480, color: COLORS.gray, fontSize: 14, textAlign: 'center', lineHeight: 21 },
   summaryCard: {
     width: '100%',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
-    borderColor: '#F0D8DA',
+    borderWidth: 1,
+    borderColor: COLORS.primaryBorder,
     borderRadius: 22,
-    padding: 22,
+    padding: 24,
+    ...SHADOWS.sm,
   },
-  summaryLabel: { color: COLORS.gray, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
-  summaryScore: { color: COLORS.dark, fontSize: 44, fontWeight: '900', marginTop: 4, letterSpacing: -1 },
-  summaryXp: { color: COLORS.primaryDark, fontSize: 13, fontWeight: '900', marginTop: 4 },
+  summaryLabel: { color: COLORS.gray, fontSize: 10, fontWeight: '700', letterSpacing: 1 },
+  summaryScore: { color: COLORS.dark, fontSize: 44, fontWeight: '700', marginTop: 4, letterSpacing: -1, ...TABULAR_NUMS },
+  summaryXp: { color: COLORS.goldDark, backgroundColor: COLORS.goldLight, borderRadius: 999, overflow: 'hidden', paddingHorizontal: 12, paddingVertical: 5, fontSize: 12, fontWeight: '700', marginTop: 8 },
   summaryStats: { width: '100%', flexDirection: 'row', gap: SPACING.sm },
-  summaryStatCard: { flex: 1, alignItems: 'center', gap: 2, backgroundColor: COLORS.surface, borderRadius: 15, paddingVertical: 13, borderWidth: 1, borderColor: COLORS.border },
+  summaryStatCard: { flex: 1, alignItems: 'center', gap: 2, backgroundColor: COLORS.surface, borderRadius: 16, paddingVertical: 14, borderWidth: 1, borderColor: COLORS.border, ...SHADOWS.sm },
   summaryStatValue: { color: COLORS.dark, fontSize: 16, fontWeight: '900' },
   summaryStatLabel: { color: COLORS.gray, fontSize: 10, fontWeight: '700' },
   challengeCard: {
@@ -381,6 +413,9 @@ const styles = StyleSheet.create({
   },
   challengeButtonText: { color: COLORS.primaryDark, fontSize: 13, fontWeight: '900', textAlign: 'center', flexShrink: 1 },
   shareText: { color: COLORS.blueDark, fontSize: 12, fontWeight: '900' },
+  replayButtonWrap: {
+    width: '100%',
+  },
   replayButton: {
     width: '100%',
     minHeight: 48,

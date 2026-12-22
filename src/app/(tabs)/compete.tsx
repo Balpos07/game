@@ -6,11 +6,15 @@ import {
   TouchableOpacity,
   Share,
   ActivityIndicator,
-  SafeAreaView,
+  KeyboardAvoidingView,
+  Platform,
+  useWindowDimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '@/components/AppText';
 import { Trophy, Users, Swords, Share2, AlertCircle, RefreshCw, RotateCcw, Play } from 'lucide-react-native';
-import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
+import { COLORS, LAYOUT, SHADOWS, SPACING, TABULAR_NUMS } from '@/constants/theme';
+import { GameIcon, LeaderboardSkeleton, TrophyBadge } from '@/components/ui';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { getFirebaseDb } from '@/lib/firebase';
 import { useAuth } from '@/hooks/useAuth';
@@ -85,6 +89,9 @@ function chooseChallengeItems(gameId: ChallengeGameId, questionBank: { id: strin
 
 export default function CompeteScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isCompact = width < 420;
+  const isWide = width >= LAYOUT.desktopBreakpoint;
   const { tab } = useLocalSearchParams<{ tab?: string }>();
   const { user } = useAuth();
   const { playClick } = useSoundEffects();
@@ -324,15 +331,15 @@ export default function CompeteScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.header}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
+      <View style={[styles.header, isCompact && styles.headerCompact, isWide && styles.wideContainer]}>
         <View style={styles.headerIntro}>
-          <View style={styles.headerBadge}>
-            <Trophy size={21} color={COLORS.primaryDark} />
+          <View style={[styles.headerBadge, isCompact && styles.headerBadgeCompact]}>
+            <Trophy size={isCompact ? 19 : 21} color={COLORS.primaryDark} />
           </View>
           <View style={styles.headerCopy}>
             <Text style={styles.headerEyebrow}>PLAY TOGETHER</Text>
-            <Text style={styles.headerTitle}>Competition &amp; Ranks</Text>
+            <Text style={[styles.headerTitle, isCompact && styles.headerTitleCompact]}>Competition &amp; Ranks</Text>
             <Text style={styles.headerSubtitle}>Climb the board or challenge a friend.</Text>
           </View>
         </View>
@@ -346,8 +353,11 @@ export default function CompeteScreen() {
               setActiveTab('leaderboard');
             }}
           >
-            <Trophy size={16} color={activeTab === 'leaderboard' ? COLORS.primaryDark : COLORS.gray} />
-            <Text style={[styles.tabButtonText, activeTab === 'leaderboard' && styles.tabButtonTextActive]}>
+            <Trophy size={15} color={activeTab === 'leaderboard' ? COLORS.primaryDark : COLORS.gray} />
+            <Text
+              numberOfLines={1}
+              style={[styles.tabButtonText, activeTab === 'leaderboard' && styles.tabButtonTextActive]}
+            >
               Leaderboard
             </Text>
           </TouchableOpacity>
@@ -361,17 +371,26 @@ export default function CompeteScreen() {
               setActiveTab('challenge');
             }}
           >
-            <Swords size={16} color={activeTab === 'challenge' ? COLORS.primaryDark : COLORS.gray} />
-            <Text style={[styles.tabButtonText, activeTab === 'challenge' && styles.tabButtonTextActive]}>
-              Friend Challenge
+            <Swords size={15} color={activeTab === 'challenge' ? COLORS.primaryDark : COLORS.gray} />
+            <Text
+              numberOfLines={1}
+              style={[styles.tabButtonText, activeTab === 'challenge' && styles.tabButtonTextActive]}
+            >
+              {isCompact ? 'Challenges' : 'Friend Challenge'}
             </Text>
           </TouchableOpacity>
         </View>
       </View>
 
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, isCompact && styles.scrollContentCompact, isWide && styles.wideContainer]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
       >
         {activeTab === 'challenge' && questionBankError && (
@@ -409,21 +428,16 @@ export default function CompeteScreen() {
                     setPeriod(p);
                   }}
                 >
-                  <Text style={[styles.periodText, period === p && styles.periodTextActive]}>
-                    {p === 'today' ? 'Today' : p === 'week' ? 'Week' : p === 'month' ? 'Month' : 'All-Time'}
+                  <Text numberOfLines={1} style={[styles.periodText, period === p && styles.periodTextActive]}>
+                    {p === 'today' ? 'Today' : p === 'week' ? 'Week' : p === 'month' ? 'Month' : isCompact ? 'All' : 'All-Time'}
                   </Text>
                 </TouchableOpacity>
               ))}
             </View>
 
             {loading ? (
-              <View
-                accessibilityRole="progressbar"
-                accessibilityLabel="Loading leaderboard"
-                style={styles.centerBox}
-              >
-                <ActivityIndicator size="large" color={COLORS.primaryDark} />
-                <Text style={styles.loadingText}>Loading top trivia players...</Text>
+              <View style={styles.listCard}>
+                <LeaderboardSkeleton rows={6} />
               </View>
             ) : leaderboardError ? (
               <View accessibilityRole="alert" style={styles.emptyCard}>
@@ -467,15 +481,12 @@ export default function CompeteScreen() {
                   {/* 2nd Place */}
                   {topThree[1] && (
                     <View style={[styles.podiumColumn, styles.podiumSecond]}>
-                      <Text style={styles.podiumMedal}>🥈</Text>
-                      <View style={[styles.podiumAvatarBox, { borderColor: '#94A3B8' }]}>
-                        <Text style={styles.podiumAvatarText}>🥈</Text>
-                      </View>
-                      <Text style={styles.podiumName} numberOfLines={1}>
+                      <TrophyBadge rank={2} size={46} />
+                      <Text style={[styles.podiumName, styles.podiumNameGap]} numberOfLines={1}>
                         {topThree[1].name}
                       </Text>
-                      <Text style={styles.podiumScore}>{topThree[1].score} pts</Text>
-                      <View style={[styles.podiumPedestal, { height: 70, backgroundColor: '#E2E8F0' }]}>
+                      <Text style={styles.podiumScore}>{topThree[1].score.toLocaleString()} pts</Text>
+                      <View style={[styles.podiumPedestal, { height: 70, backgroundColor: '#E6EAF2' }]}>
                         <Text style={styles.podiumRankNum}>2</Text>
                       </View>
                     </View>
@@ -484,15 +495,12 @@ export default function CompeteScreen() {
                   {/* 1st Place */}
                   {topThree[0] && (
                     <View style={[styles.podiumColumn, styles.podiumFirst]}>
-                      <Text style={styles.podiumMedal}>👑</Text>
-                      <View style={[styles.podiumAvatarBox, { borderColor: COLORS.primaryDark }]}>
-                        <Text style={styles.podiumAvatarText}>🥇</Text>
-                      </View>
-                      <Text style={[styles.podiumName, { fontWeight: '900' }]} numberOfLines={1}>
+                      <TrophyBadge rank={1} size={56} />
+                      <Text style={[styles.podiumName, styles.podiumNameFirst, styles.podiumNameGap]} numberOfLines={1}>
                         {topThree[0].name}
                       </Text>
-                      <Text style={[styles.podiumScore, { color: COLORS.primaryDark }]}>{topThree[0].score} pts</Text>
-                      <View style={[styles.podiumPedestal, { height: 95, backgroundColor: COLORS.primary }]}>
+                      <Text style={[styles.podiumScore, { color: COLORS.primaryDark }]}>{topThree[0].score.toLocaleString()} pts</Text>
+                      <View style={[styles.podiumPedestal, { height: 96, backgroundColor: COLORS.primary }]}>
                         <Text style={[styles.podiumRankNum, { color: COLORS.white }]}>1</Text>
                       </View>
                     </View>
@@ -501,16 +509,13 @@ export default function CompeteScreen() {
                   {/* 3rd Place */}
                   {topThree[2] && (
                     <View style={[styles.podiumColumn, styles.podiumThird]}>
-                      <Text style={styles.podiumMedal}>🥉</Text>
-                      <View style={[styles.podiumAvatarBox, { borderColor: '#CD7F32' }]}>
-                        <Text style={styles.podiumAvatarText}>🥉</Text>
-                      </View>
-                      <Text style={styles.podiumName} numberOfLines={1}>
+                      <TrophyBadge rank={3} size={44} />
+                      <Text style={[styles.podiumName, styles.podiumNameGap]} numberOfLines={1}>
                         {topThree[2].name}
                       </Text>
-                      <Text style={styles.podiumScore}>{topThree[2].score} pts</Text>
-                      <View style={[styles.podiumPedestal, { height: 50, backgroundColor: '#FED7AA' }]}>
-                        <Text style={styles.podiumRankNum}>3</Text>
+                      <Text style={styles.podiumScore}>{topThree[2].score.toLocaleString()} pts</Text>
+                      <View style={[styles.podiumPedestal, { height: 52, backgroundColor: '#FCE3C9' }]}>
+                        <Text style={[styles.podiumRankNum, { color: '#9A541C' }]}>3</Text>
                       </View>
                     </View>
                   )}
@@ -518,9 +523,10 @@ export default function CompeteScreen() {
                 </View>
 
                 {/* Remaining List */}
+                {restScores.length > 0 && (
                 <View style={styles.listCard}>
                   {restScores.map((entry, idx) => (
-                    <View key={entry.id} style={styles.listRow}>
+                    <View key={entry.id} style={[styles.listRow, idx === restScores.length - 1 && styles.listRowLast]}>
                       <Text style={styles.rankIndex}>{idx + 4}</Text>
                       <View style={styles.listAvatar}>
                         <Text style={{ fontSize: 18 }}>🇳🇬</Text>
@@ -531,10 +537,11 @@ export default function CompeteScreen() {
                           {new Date(entry.date).toLocaleDateString()}
                         </Text>
                       </View>
-                      <Text style={styles.listScore}>{entry.score} pts</Text>
+                      <Text style={styles.listScore}>{entry.score.toLocaleString()} pts</Text>
                     </View>
                   ))}
                 </View>
+                )}
               </>
             )}
           </>
@@ -712,7 +719,12 @@ export default function CompeteScreen() {
               ) : (
                 <>
                   <Text style={styles.selectorLabel}>Select a game</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.challengeGamesRow}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.challengeGamesScroll}
+                    contentContainerStyle={styles.challengeGamesRow}
+                  >
                     {challengeGames.map(game => (
                       <TouchableOpacity
                         key={game.id}
@@ -722,7 +734,7 @@ export default function CompeteScreen() {
                         style={[styles.gameChoice, selectedGameId === game.id && styles.gameChoiceSelected]}
                         onPress={() => setSelectedGameId(game.id as ChallengeGameId)}
                       >
-                        <Text style={styles.gameChoiceEmoji}>{game.emoji}</Text>
+                        <GameIcon id={game.id} size={36} />
                         <Text style={[styles.gameChoiceText, selectedGameId === game.id && styles.gameChoiceTextSelected]}>
                           {game.title}
                         </Text>
@@ -811,8 +823,9 @@ export default function CompeteScreen() {
           </View>
         )}
 
-        <View style={{ height: 40 }} />
+        <View style={{ height: 24 }} />
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -822,17 +835,29 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.surface,
   },
+  flex: {
+    flex: 1,
+  },
+  wideContainer: {
+    maxWidth: LAYOUT.wideMaxWidth,
+  },
   header: {
     width: '100%',
     maxWidth: 760,
     alignSelf: 'center',
     paddingHorizontal: 20,
-    paddingTop: 20,
+    paddingTop: 18,
     paddingBottom: 14,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
     gap: SPACING.md,
+  },
+  headerCompact: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 12,
+    gap: 10,
   },
   headerIntro: {
     flexDirection: 'row',
@@ -847,23 +872,33 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: COLORS.primaryLight,
     borderWidth: 1,
-    borderColor: '#F3D0D3',
+    borderColor: COLORS.primaryBorder,
+  },
+  headerBadgeCompact: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
   },
   headerCopy: {
     flex: 1,
+    minWidth: 0,
     gap: 1,
   },
   headerEyebrow: {
     fontSize: 10,
-    fontWeight: '900',
+    fontWeight: '700',
     letterSpacing: 1.1,
     color: COLORS.primaryDark,
   },
   headerTitle: {
     fontSize: 22,
     lineHeight: 27,
-    fontWeight: '900',
+    fontWeight: '700',
     color: COLORS.dark,
+  },
+  headerTitleCompact: {
+    fontSize: 20,
+    lineHeight: 25,
   },
   headerSubtitle: {
     fontSize: 12,
@@ -910,9 +945,15 @@ const styles = StyleSheet.create({
     maxWidth: 760,
     alignSelf: 'center',
     paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 40,
-    gap: 18,
+    paddingTop: 18,
+    paddingBottom: 32,
+    gap: 16,
+  },
+  scrollContentCompact: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 24,
+    gap: 14,
   },
   periodHeader: {
     flexDirection: 'row',
@@ -973,13 +1014,15 @@ const styles = StyleSheet.create({
   },
   periodPill: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 40,
     paddingVertical: 7,
     alignItems: 'center',
-    borderRadius: 12,
+    justifyContent: 'center',
+    borderRadius: 11,
   },
   periodPillActive: {
     backgroundColor: COLORS.primary,
+    ...SHADOWS.sm,
   },
   periodText: {
     fontSize: 12,
@@ -1082,11 +1125,6 @@ const styles = StyleSheet.create({
   },
   podiumFirst: {
     zIndex: 2,
-    backgroundColor: COLORS.primaryLight,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#F3D0D3',
-    paddingHorizontal: 4,
   },
   podiumSecond: {
     zIndex: 1,
@@ -1099,31 +1137,49 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   podiumAvatarBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.surface,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: COLORS.background,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
+    marginBottom: 6,
     ...SHADOWS.sm,
   },
+  podiumAvatarFirst: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: COLORS.goldLight,
+    borderColor: COLORS.gold,
+    borderWidth: 2.5,
+  },
   podiumAvatarText: {
-    fontSize: 20,
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.slate,
   },
   podiumName: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: COLORS.dark,
-    maxWidth: 90,
+    maxWidth: 96,
     textAlign: 'center',
+  },
+  podiumNameFirst: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  podiumNameGap: {
+    marginTop: 7,
   },
   podiumScore: {
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '700',
     color: COLORS.gray,
     marginBottom: 8,
+    ...TABULAR_NUMS,
   },
   podiumPedestal: {
     width: '100%',
@@ -1134,9 +1190,9 @@ const styles = StyleSheet.create({
     ...SHADOWS.sm,
   },
   podiumRankNum: {
-    fontSize: 18,
-    fontWeight: '900',
-    color: '#64748B',
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#475569',
   },
   listCard: {
     backgroundColor: COLORS.surface,
@@ -1151,8 +1207,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: SPACING.md,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    borderBottomColor: COLORS.borderLight,
     gap: SPACING.md,
+  },
+  listRowLast: {
+    borderBottomWidth: 0,
   },
   rankIndex: {
     width: 24,
@@ -1183,8 +1242,9 @@ const styles = StyleSheet.create({
   },
   listScore: {
     fontSize: 14,
-    fontWeight: '800',
-    color: COLORS.blue,
+    fontWeight: '700',
+    color: COLORS.blueDark,
+    ...TABULAR_NUMS,
   },
   challengeContainer: {
     gap: SPACING.lg,
@@ -1236,21 +1296,21 @@ const styles = StyleSheet.create({
   rematchButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 10, borderRadius: 11, backgroundColor: COLORS.primary },
   rematchButtonText: { color: COLORS.white, fontSize: 10, fontWeight: '900' },
   accountGate: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 12,
     backgroundColor: COLORS.primaryLight,
     borderWidth: 1,
-    borderColor: '#F1C4C7',
-    borderRadius: 16,
+    borderColor: COLORS.primaryBorder,
+    borderRadius: 18,
     padding: SPACING.md,
   },
-  accountGateIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.white, borderRadius: 12 },
-  accountGateCopy: { flex: 1, gap: 2 },
-  accountGateTitle: { color: COLORS.dark, fontSize: 13, fontWeight: '900' },
-  accountGateText: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
-  accountGateButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, backgroundColor: COLORS.primary, borderRadius: 11 },
-  accountGateButtonText: { color: COLORS.white, fontSize: 11, fontWeight: '900' },
+  accountGateIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.white, borderRadius: 12, alignSelf: 'flex-start' },
+  accountGateCopy: { gap: 3 },
+  accountGateTitle: { color: COLORS.dark, fontSize: 14, fontWeight: '700' },
+  accountGateText: { color: COLORS.gray, fontSize: 12, lineHeight: 17 },
+  accountGateButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, backgroundColor: COLORS.primary, borderRadius: 12 },
+  accountGateButtonText: { color: COLORS.white, fontSize: 13, fontWeight: '700' },
   card: {
     backgroundColor: COLORS.surface,
     borderRadius: 20,
@@ -1276,7 +1336,8 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   selectorLabel: { color: COLORS.dark, fontSize: 13, fontWeight: '800' },
-  challengeGamesRow: { gap: SPACING.sm, paddingVertical: 4 },
+  challengeGamesScroll: { flexGrow: 0, flexShrink: 0 },
+  challengeGamesRow: { gap: SPACING.sm, paddingVertical: 4, alignItems: 'center' },
   gameChoice: {
     width: 124,
     minHeight: 84,
@@ -1320,16 +1381,16 @@ const styles = StyleSheet.create({
   },
   codeLabel: {
     fontSize: 11,
-    fontWeight: '800',
-    color: '#8A6D00',
-    letterSpacing: 1,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
+    letterSpacing: 1.1,
   },
   createdGameTitle: { color: COLORS.dark, fontSize: 14, fontWeight: '900' },
   codeText: {
-    fontSize: 20,
-    fontWeight: '900',
+    fontSize: 17,
+    fontWeight: '700',
     color: COLORS.dark,
-    letterSpacing: 2,
+    letterSpacing: 1.4,
     textAlign: 'center',
   },
   codeHint: { color: COLORS.gray, fontSize: 11, lineHeight: 16, textAlign: 'center' },

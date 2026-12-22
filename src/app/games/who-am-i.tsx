@@ -1,16 +1,19 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  SafeAreaView,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StyleSheet,
-TouchableOpacity,
+  TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '@/components/AppText';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, CheckCircle2, ChevronRight, Flame, Lightbulb, RotateCcw, Send, Trophy, XCircle } from 'lucide-react-native';
-import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
+import { COLORS, SHADOWS, SPACING, TABULAR_NUMS } from '@/constants/theme';
 import { GameSummary } from '@/components/games/GameFrame';
+import { QuestionSlide } from '@/components/ui';
 import { useGameProgress } from '@/hooks/useGameProgress';
 import {
   calculateRoundRewards,
@@ -215,7 +218,7 @@ export default function WhoAmIGameScreen() {
   if (!character) return null;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.safeArea}>
       <View style={styles.topBar}>
         <TouchableOpacity
           accessibilityRole="button"
@@ -235,46 +238,16 @@ export default function WhoAmIGameScreen() {
         </View>
       </View>
 
-      {finished ? (
-        <ScrollView contentContainerStyle={styles.finishedContent}>
-          <View style={styles.finishIcon}>
-            <Trophy size={36} color={COLORS.primaryDark} />
-          </View>
-          <Text style={styles.finishTitle}>Round complete!</Text>
-          <Text style={styles.finishSubtitle}>You uncovered {correctCount} of {characters.length} identities.</Text>
-          <View style={styles.finalScoreCard}>
-            <Text style={styles.finalScoreLabel}>FINAL SCORE</Text>
-            <Text style={styles.finalScore}>{score}</Text>
-            <Text style={styles.xpText}>+{earnedXp} XP earned</Text>
-          </View>
-          <View style={styles.statsRow}>
-            <View style={styles.statBox}>
-              <Text style={styles.statValue}>{correctCount}/{characters.length}</Text>
-              <Text style={styles.statLabel}>Solved</Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={styles.statValue}>{Math.round((correctCount / characters.length) * 100)}%</Text>
-              <Text style={styles.statLabel}>Accuracy</Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={styles.statValue}><Flame size={15} color={COLORS.orange} /> {bestStreak}</Text>
-              <Text style={styles.statLabel}>Best streak</Text>
-            </View>
-          </View>
-          <TouchableOpacity accessibilityRole="button" style={styles.primaryButton} onPress={restart}>
-            <RotateCcw size={17} color={COLORS.white} />
-            <Text style={styles.primaryButtonText}>Play another round</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            accessibilityRole="button"
-            style={styles.secondaryButton}
-            onPress={() => router.replace('/(tabs)/games')}
-          >
-            <Text style={styles.secondaryButtonText}>Back to Games</Text>
-          </TouchableOpacity>
-        </ScrollView>
-      ) : (
-        <ScrollView contentContainerStyle={styles.gameContent} keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.gameContent}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          showsVerticalScrollIndicator={false}
+        >
           <View style={styles.progressRow}>
             <Text style={styles.progressText}>MYSTERY {questionIndex + 1} OF {characters.length}</Text>
             <Text style={styles.categoryText}>{character.category}</Text>
@@ -282,6 +255,7 @@ export default function WhoAmIGameScreen() {
           <View style={styles.progressTrack}>
             <View style={[styles.progressFill, { width: `${((questionIndex + 1) / characters.length) * 100}%` }]} />
           </View>
+          <QuestionSlide slideKey={questionIndex} style={{ gap: SPACING.lg }}>
 
           <View style={styles.mysteryCard}>
             <View style={styles.cardIcon}>
@@ -351,15 +325,17 @@ export default function WhoAmIGameScreen() {
               </TouchableOpacity>
             </View>
           )}
+          </QuestionSlide>
           <Text style={styles.footerTip}>Take your time to think it through — each wrong guess reveals another clue.</Text>
         </ScrollView>
-      )}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.background },
+  flex: { flex: 1 },
   topBar: {
     width: '100%',
     maxWidth: 760,
@@ -388,11 +364,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     backgroundColor: COLORS.primaryLight,
+    borderWidth: 1,
+    borderColor: COLORS.primaryBorder,
     borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
   },
-  scoreBadgeText: { fontSize: 13, fontWeight: '900', color: COLORS.dark },
+  scoreBadgeText: { fontSize: 13, fontWeight: '700', color: COLORS.dark, ...TABULAR_NUMS },
   gameContent: { width: '100%', maxWidth: 760, alignSelf: 'center', flexGrow: 1, padding: SPACING.lg, gap: SPACING.lg },
   progressRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   progressText: { color: COLORS.gray, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },

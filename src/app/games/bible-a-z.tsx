@@ -9,6 +9,7 @@ import { Text, TextInput } from '@/components/AppText';
 import { CheckCircle2, Clock3, Lightbulb } from 'lucide-react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { GameFrame, GameSummary } from '@/components/games/GameFrame';
+import { GameButton, QuestionSlide, TimerBar } from '@/components/ui';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { BIBLE_LETTER_PROMPTS, type BibleLetterPrompt } from '@/data/bible-az';
 import { useGameProgress } from '@/hooks/useGameProgress';
@@ -213,11 +214,8 @@ export default function BibleAZScreen() {
         </View>
       ) : prompt ? (
         <>
-          <View style={styles.timerCard}>
-            <Clock3 size={17} color={timeLeft <= 4 ? COLORS.red : COLORS.blueDark} />
-            <Text style={[styles.timerText, timeLeft <= 4 && styles.timerUrgent]}>{timeLeft}s</Text>
-            <Text style={styles.timerHint}>Answer before time runs out</Text>
-          </View>
+          <TimerBar timeLeft={timeLeft} totalTime={ROUND_SECONDS} label="Answer before time runs out" />
+          <QuestionSlide slideKey={questionIndex} style={{ gap: SPACING.lg }}>
           <View style={styles.letterCard}>
             <Text style={styles.letterEyebrow}>YOUR LETTER</Text>
             <Text style={styles.letter}>{prompt.letter}</Text>
@@ -244,9 +242,13 @@ export default function BibleAZScreen() {
                 returnKeyType="done"
                 onSubmitEditing={() => submitAnswer()}
               />
-              <TouchableOpacity accessibilityRole="button" style={styles.submitButton} onPress={() => submitAnswer()}>
-                <Text style={styles.submitText}>Lock in answer</Text>
-              </TouchableOpacity>
+              <GameButton
+                label="Lock in answer"
+                variant="primary"
+                compact
+                haptic={false}
+                onPress={() => submitAnswer()}
+              />
             </View>
           ) : (
             <View style={[styles.feedback, result.correct ? styles.feedbackCorrect : styles.feedbackWrong]}>
@@ -273,6 +275,7 @@ export default function BibleAZScreen() {
               </TouchableOpacity>
             </View>
           )}
+          </QuestionSlide>
         </>
       ) : null}
     </GameFrame>
@@ -303,11 +306,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 24,
-    padding: SPACING.xl,
+    padding: SPACING.xxl,
     ...SHADOWS.md,
   },
-  letterEyebrow: { color: COLORS.gray, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
-  letter: { color: COLORS.primaryDark, fontSize: 52, fontWeight: '900', lineHeight: 60 },
+  letterEyebrow: { color: COLORS.gray, fontSize: 10, fontWeight: '700', letterSpacing: 1.1 },
+  letter: { color: COLORS.primaryDark, fontSize: 56, fontWeight: '700', lineHeight: 64 },
   clueRow: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm },
   clue: { flex: 1, color: COLORS.dark, fontSize: 16, lineHeight: 24, fontWeight: '700', textAlign: 'center' },
   answerForm: { gap: SPACING.sm },

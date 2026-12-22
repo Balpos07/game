@@ -6,10 +6,13 @@ import {
   TouchableOpacity,
   Modal,
   ActivityIndicator,
-  SafeAreaView,
   Alert,
   Image,
+  KeyboardAvoidingView,
+  Platform,
+  useWindowDimensions,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
@@ -31,8 +34,10 @@ import {
   ShieldAlert,
   ImagePlus,
   RotateCcw,
+  Settings,
 } from 'lucide-react-native';
-import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
+import { COLORS, SHADOWS, SPACING, TABULAR_NUMS } from '@/constants/theme';
+import { ConfirmModal, GameIcon, SettingsModal } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
@@ -51,6 +56,9 @@ const PROFILE_AVATAR_STORAGE_KEY = 'trivia-quest-profile-avatar';
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isCompact = width < 420;
   const { account } = useLocalSearchParams<{ account?: string }>();
   const { user, loading: authLoading, loginWithEmail, signUpWithEmail, loginWithGoogle, loginAnonymously, logout, error: authError } = useAuth();
   const { progress, setProgress, ready, cloudConnected, error: progressSyncError, retrySync } = usePlayerProgress(user?.uid ?? null, authLoading);
@@ -72,6 +80,8 @@ export default function ProfileScreen() {
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const [historyReviewEntry, setHistoryReviewEntry] = useState<GameHistoryEntry | null>(null);
+  const [settingsVisible, setSettingsVisible] = useState(false);
+  const [signOutConfirmVisible, setSignOutConfirmVisible] = useState(false);
 
   const currentLevel = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
   const currentLevelXp = progress.xp % XP_PER_LEVEL;
@@ -230,17 +240,14 @@ export default function ProfileScreen() {
   }, [account, authLoading, router, user?.isAnonymous]);
 
   const handleLogout = () => {
-    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Sign Out',
-        style: 'destructive',
-        onPress: async () => {
-          playClick();
-          await logout();
-        },
-      },
-    ]);
+    playClick();
+    setSignOutConfirmVisible(true);
+  };
+
+  const confirmLogout = async () => {
+    setSignOutConfirmVisible(false);
+    playClick();
+    await logout();
   };
 
   const achievements = [
@@ -313,9 +320,9 @@ export default function ProfileScreen() {
     .sort((left, right) => right[1].gamesPlayed - left[1].gamesPlayed);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, isCompact && styles.scrollContentCompact]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.pageHeading}>
@@ -324,18 +331,26 @@ export default function ProfileScreen() {
             <Text style={styles.pageTitle}>Your profile</Text>
             <Text style={styles.pageSubtitle}>Track your progress, stats and achievements.</Text>
           </View>
-          <View style={styles.pageHeadingIcon}>
-            <User size={20} color={COLORS.primaryDark} />
-          </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Open game settings"
+            style={styles.pageHeadingIcon}
+            onPress={() => {
+              void playClick();
+              setSettingsVisible(true);
+            }}
+          >
+            <Settings size={20} color={COLORS.primaryDark} />
+          </TouchableOpacity>
         </View>
 
-        <View style={styles.profileHeaderCard}>
+        <View style={[styles.profileHeaderCard, isCompact && styles.profileHeaderCardCompact]}>
           <View style={styles.avatarRow}>
-            <View style={styles.avatarContainer}>
+            <View style={[styles.avatarContainer, isCompact && styles.avatarContainerCompact]}>
               {uploadedAvatarUri ? (
                 <Image source={{ uri: uploadedAvatarUri }} style={styles.avatarImage} accessibilityLabel="Uploaded profile photo" />
               ) : (
-                <Text style={styles.avatarBig}>{progress.avatar || '🇳🇬'}</Text>
+                <Text style={[styles.avatarBig, isCompact && styles.avatarBigCompact]}>{progress.avatar || '🇳🇬'}</Text>
               )}
             </View>
 
@@ -345,39 +360,44 @@ export default function ProfileScreen() {
                   {user?.displayName || user?.email?.split('@')[0] || (user ? 'Player' : 'Guest Player')}
                 </Text>
               </View>
-              <Text style={styles.userRole}>
+              <Text style={styles.userRole} numberOfLines={1}>
                 {user ? (user.isAnonymous ? 'Guest Account' : user.email) : 'Offline Guest'}
               </Text>
 
               <View style={styles.levelTag}>
-                <Award size={14} color={COLORS.primaryDark} />
+                <Award size={13} color={COLORS.primaryDark} />
                 <Text style={styles.levelTagText}>Level {currentLevel} Player</Text>
               </View>
             </View>
 
-            {user && !user.isAnonymous ? (
+            {user && !user.isAnonymous && (
               <TouchableOpacity
                 style={styles.logoutBtn}
                 onPress={handleLogout}
                 accessibilityLabel="Sign out"
               >
-                <LogOut size={18} color="#EA4335" />
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                style={styles.loginSmallBtn}
-                onPress={() => {
-                  playClick();
-                  openAuthModal();
-                }}
-              >
-                {user?.isAnonymous
-                  ? <Cloud size={16} color={COLORS.white} />
-                  : <LogIn size={16} color={COLORS.white} />}
-                <Text style={styles.loginSmallBtnText}>{user?.isAnonymous ? 'Save Progress' : 'Sign In'}</Text>
+                <LogOut size={18} color={COLORS.red} />
               </TouchableOpacity>
             )}
           </View>
+
+          {(!user || user.isAnonymous) && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.profileAuthCta}
+              onPress={() => {
+                playClick();
+                openAuthModal();
+              }}
+            >
+              {user?.isAnonymous
+                ? <Cloud size={16} color={COLORS.white} />
+                : <LogIn size={16} color={COLORS.white} />}
+              <Text style={styles.loginSmallBtnText}>
+                {user?.isAnonymous ? 'Save Progress to Account' : 'Sign In or Create Account'}
+              </Text>
+            </TouchableOpacity>
+          )}
 
           {/* XP Progress Bar */}
           <View style={styles.xpSection}>
@@ -533,10 +553,13 @@ export default function ProfileScreen() {
           <Text style={styles.sectionTitle}>Game history & personal bests</Text>
           {progress.gameHistory.length > 0 ? (
             <View style={styles.historyList}>
-              {progress.gameHistory.slice(0, 5).map((entry, index) => {
+              {progress.gameHistory.slice(0, 5).map((entry, index, list) => {
                 const isPersonalBest = progress.personalBests[entry.gameId] === entry.score;
                 return (
-                  <View key={`${entry.gameId}-${entry.completedAt}-${index}`} style={styles.historyRow}>
+                  <View
+                    key={`${entry.gameId}-${entry.completedAt}-${index}`}
+                    style={[styles.historyRow, index === list.length - 1 && styles.rowLast]}
+                  >
                     <View style={styles.historyCopy}>
                       <Text style={styles.historyTitle}>{entry.title}</Text>
                       <Text style={styles.historyMeta}>
@@ -574,8 +597,8 @@ export default function ProfileScreen() {
           <Text style={styles.sectionTitle}>Category stats</Text>
           {categoryStats.length > 0 ? (
             <View style={styles.historyList}>
-              {categoryStats.slice(0, 6).map(([category, stats]) => (
-                <View key={category} style={styles.categoryRow}>
+              {categoryStats.slice(0, 6).map(([category, stats], index, list) => (
+                <View key={category} style={[styles.categoryRow, index === list.length - 1 && styles.rowLast]}>
                   <Text style={styles.categoryName}>{category.replace(/[-_]/g, ' ')}</Text>
                   <Text style={styles.categoryMetric}>
                     {stats.totalQuestions > 0
@@ -597,18 +620,19 @@ export default function ProfileScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Trivia world exploration</Text>
           <View style={styles.locationsList}>
-            {TRIVIA_LOCATIONS.map((loc) => {
+            {TRIVIA_LOCATIONS.map((loc, index) => {
               const unlocked = currentLevel >= loc.requiredLevel;
               return (
                 <View
                   key={loc.id}
                   style={[
                     styles.locationItem,
+                    index === TRIVIA_LOCATIONS.length - 1 && styles.rowLast,
                     !unlocked && styles.locationItemLocked,
                   ]}
                 >
                   <View style={styles.locationIconBox}>
-                    <Text style={styles.locationEmoji}>{loc.emoji}</Text>
+                    <GameIcon id={loc.id} kind="location" size={38} />
                   </View>
                   <View style={styles.locationInfo}>
                     <Text style={styles.locationName}>{loc.name}</Text>
@@ -650,13 +674,13 @@ export default function ProfileScreen() {
                 ]}
               >
                 <View style={styles.badgeTopRow}>
-                  <Text style={styles.badgeIcon}>{a.icon}</Text>
+                  <GameIcon id={a.id} kind="achievement" size={40} inverted={a.unlocked} />
                   {a.unlocked ? (
                     <View style={styles.unlockedIcon}>
-                      <CheckCircle2 size={14} color="#34A853" />
+                      <CheckCircle2 size={15} color={COLORS.greenDark} />
                     </View>
                   ) : (
-                    <Lock size={14} color="#A1A1AA" />
+                    <Lock size={14} color={COLORS.grayLight} />
                   )}
                 </View>
                 <Text style={styles.badgeTitle}>{a.title}</Text>
@@ -699,7 +723,8 @@ export default function ProfileScreen() {
         onRequestClose={() => setHistoryReviewEntry(null)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, styles.historyReviewModal]}>
+          <View style={[styles.modalContent, styles.historyReviewModal, { paddingBottom: Math.max(insets.bottom, 24) }]}>
+            <View style={styles.modalHandle} />
             <View style={styles.modalHeader}>
               <View style={styles.historyReviewHeading}>
                 <Text accessibilityRole="header" style={styles.modalTitle}>
@@ -775,7 +800,8 @@ export default function ProfileScreen() {
         onRequestClose={() => setAvatarPickerVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.avatarPickerModal}>
+          <View style={[styles.avatarPickerModal, { paddingBottom: Math.max(insets.bottom, 24) }]}>
+            <View style={styles.modalHandle} />
             <View style={styles.modalHeader}>
               <View style={styles.avatarModalHeading}>
                 <Text style={styles.modalTitle}>Choose a game avatar</Text>
@@ -834,8 +860,17 @@ export default function ProfileScreen() {
         transparent
         onRequestClose={() => setAuthModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalContent, styles.authModalContent, { paddingBottom: Math.max(insets.bottom, 24) }]}>
+            <View style={styles.modalHandle} />
+            <ScrollView
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
                 {isSignUp ? 'Create an Account' : 'Welcome Back'}
@@ -928,9 +963,25 @@ export default function ProfileScreen() {
                 </Text>
               </TouchableOpacity>
             </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
+      <SettingsModal
+        visible={settingsVisible}
+        onClose={() => setSettingsVisible(false)}
+      />
+
+      <ConfirmModal
+        visible={signOutConfirmVisible}
+        title="Sign out?"
+        message="You can sign back in anytime to restore your synced progress and friend challenges."
+        confirmLabel="Sign Out"
+        cancelLabel="Stay Signed In"
+        tone="danger"
+        onConfirm={() => { void confirmLogout(); }}
+        onCancel={() => setSignOutConfirmVisible(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -945,8 +996,13 @@ const styles = StyleSheet.create({
     maxWidth: 760,
     alignSelf: 'center',
     paddingHorizontal: 20,
-    paddingTop: 24,
-    paddingBottom: 88,
+    paddingTop: 18,
+    paddingBottom: 36,
+  },
+  scrollContentCompact: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 28,
   },
   pageHeading: {
     flexDirection: 'row',
@@ -996,15 +1052,18 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.lg,
     ...SHADOWS.sm,
   },
+  profileHeaderCardCompact: {
+    padding: SPACING.lg,
+  },
   avatarRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: SPACING.lg,
+    marginBottom: SPACING.md,
   },
   avatarContainer: {
-    width: 70,
-    height: 70,
-    borderRadius: 24,
+    width: 68,
+    height: 68,
+    borderRadius: 22,
     backgroundColor: COLORS.primaryLight,
     borderWidth: 1.5,
     borderColor: COLORS.primary,
@@ -1013,13 +1072,33 @@ const styles = StyleSheet.create({
     marginRight: SPACING.md,
     overflow: 'hidden',
   },
+  avatarContainerCompact: {
+    width: 58,
+    height: 58,
+    borderRadius: 19,
+    marginRight: 12,
+  },
   avatarImage: {
     width: '100%',
     height: '100%',
     resizeMode: 'cover',
   },
   avatarBig: {
-    fontSize: 36,
+    fontSize: 34,
+  },
+  avatarBigCompact: {
+    fontSize: 28,
+  },
+  profileAuthCta: {
+    minHeight: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 16,
+    borderRadius: 13,
+    marginBottom: SPACING.md,
   },
   userInfo: {
     flex: 1,
@@ -1093,14 +1172,16 @@ const styles = StyleSheet.create({
   },
   xpCurrentText: {
     fontSize: 15,
-    fontWeight: '900',
+    fontWeight: '700',
     color: COLORS.dark,
+    ...TABULAR_NUMS,
   },
   xpNextText: {
     fontSize: 11,
     textAlign: 'right',
     fontWeight: '600',
     color: COLORS.gray,
+    ...TABULAR_NUMS,
   },
   progressBarBg: {
     height: 9,
@@ -1279,11 +1360,12 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 760,
     alignSelf: 'center',
-    padding: SPACING.xl,
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.md,
     paddingBottom: 36,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
   },
   avatarModalHeading: {
     flex: 1,
@@ -1332,17 +1414,19 @@ const styles = StyleSheet.create({
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: SPACING.sm,
+    justifyContent: 'space-between',
+    rowGap: 10,
   },
   statBox: {
-    flex: 1,
-    minWidth: '47%',
-    minHeight: 132,
+    width: '48.5%',
+    minHeight: 128,
     backgroundColor: COLORS.surface,
     borderRadius: 18,
     padding: SPACING.lg,
     borderWidth: 1,
+    borderBottomWidth: 3,
     borderColor: COLORS.border,
+    borderBottomColor: COLORS.borderDark,
     alignItems: 'flex-start',
     ...SHADOWS.sm,
   },
@@ -1356,8 +1440,9 @@ const styles = StyleSheet.create({
   },
   statValue: {
     fontSize: 24,
-    fontWeight: '900',
+    fontWeight: '700',
     color: COLORS.dark,
+    ...TABULAR_NUMS,
   },
   statLabel: {
     fontSize: 12,
@@ -1388,7 +1473,7 @@ const styles = StyleSheet.create({
   historyTitle: { color: COLORS.dark, fontSize: 13, fontWeight: '800' },
   historyMeta: { color: COLORS.gray, fontSize: 11 },
   historyScoreWrap: { alignItems: 'flex-end', gap: 3 },
-  historyScore: { color: COLORS.dark, fontSize: 14, fontWeight: '900' },
+  historyScore: { color: COLORS.dark, fontSize: 14, fontWeight: '700', ...TABULAR_NUMS },
   personalBestLabel: { color: COLORS.greenDark, fontSize: 9, fontWeight: '900', letterSpacing: 0.4 },
   historyReviewButton: { paddingVertical: 4 },
   historyReviewButtonText: { color: COLORS.primaryDark, fontSize: 10, fontWeight: '900' },
@@ -1424,13 +1509,7 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   locationIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: COLORS.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: SPACING.sm,
+    marginRight: SPACING.md,
   },
   locationEmoji: {
     fontSize: 20,
@@ -1474,24 +1553,30 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#71717A',
   },
+  rowLast: {
+    borderBottomWidth: 0,
+  },
   achievementsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: SPACING.sm,
+    justifyContent: 'space-between',
+    rowGap: 10,
   },
   badgeCard: {
-    flex: 1,
-    minWidth: '47%',
+    width: '48.5%',
     backgroundColor: COLORS.surface,
-    borderRadius: 16,
+    borderRadius: 18,
     padding: SPACING.md,
     borderWidth: 1,
+    borderBottomWidth: 3,
     borderColor: COLORS.border,
+    borderBottomColor: COLORS.borderDark,
     ...SHADOWS.sm,
   },
   badgeCardLocked: {
-    opacity: 0.68,
-    backgroundColor: '#FAFAFA',
+    opacity: 0.62,
+    backgroundColor: '#FAF9F6',
+    borderBottomWidth: 1,
   },
   badgeTopRow: {
     flexDirection: 'row',
@@ -1519,55 +1604,70 @@ const styles = StyleSheet.create({
     lineHeight: 14,
   },
   signInBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 12,
     backgroundColor: COLORS.primaryLight,
-    padding: SPACING.md,
-    borderRadius: 18,
+    padding: SPACING.lg,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#F1B5B5',
+    borderColor: COLORS.primaryBorder,
     marginTop: SPACING.sm,
   },
   signInBannerTextWrap: {
-    flex: 1,
-    paddingRight: SPACING.sm,
+    gap: 2,
   },
   signInBannerTitle: {
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
     color: COLORS.dark,
   },
   signInBannerSub: {
-    fontSize: 11,
+    fontSize: 12,
     color: COLORS.primaryDark,
-    marginTop: 2,
-    lineHeight: 15,
+    lineHeight: 17,
   },
   signInBannerBtn: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 16,
     borderRadius: 12,
   },
   signInBannerBtnText: {
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: 13,
+    fontWeight: '700',
     color: COLORS.white,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: COLORS.overlay,
     justifyContent: 'flex-end',
   },
+  modalHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: COLORS.border,
+    alignSelf: 'center',
+    marginBottom: SPACING.md,
+  },
   modalContent: {
-    backgroundColor: '#FFFFFF',
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+    backgroundColor: COLORS.surface,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    padding: SPACING.xl,
-    paddingBottom: 40,
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.md,
+    paddingBottom: 36,
+  },
+  authModalContent: {
+    maxHeight: '90%',
   },
   historyReviewModal: { maxHeight: '85%', gap: SPACING.sm },
   historyReviewHeading: { flex: 1 },

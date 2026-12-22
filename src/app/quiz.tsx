@@ -4,11 +4,12 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  SafeAreaView,
   Alert,
   ActivityIndicator,
   Share,
+  useWindowDimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '@/components/AppText';
 import { useRouter } from 'expo-router';
 import {
@@ -25,8 +26,20 @@ import {
   Award,
   Share2,
   Swords,
+  Target,
+  Pause,
 } from 'lucide-react-native';
-import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
+import { COLORS, SHADOWS, SPACING, TABULAR_NUMS } from '@/constants/theme';
+import {
+  ConfirmModal,
+  GameBriefingCard,
+  GameButton,
+  QuestionSlide,
+  ResultsCelebration,
+  ScorePopup,
+  ShakeView,
+  TimerBar,
+} from '@/components/ui';
 import { useQuizStore } from '@/store/useQuizStore';
 import { useTimer } from '@/hooks/useTimer';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
@@ -41,6 +54,7 @@ import {
   getPreviousLocalDateKey,
   getWeekKey,
   recordGameResult,
+  XP_PER_LEVEL,
   type PlayerProgress,
 } from '@/lib/playerProgress';
 import ConfettiOverlay from '@/components/ConfettiOverlay';
@@ -56,10 +70,12 @@ const DIFFICULTY_CONFIG = {
 
 export default function QuizScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isCompact = width < 420;
   const { user, loading: authLoading } = useAuth();
   const { progress, setProgress } = usePlayerProgress(user?.uid ?? null, authLoading);
   const { questions: questionBank } = useQuestionBank();
-  const { playClick, playCorrect, playWrong, playStreak, playFinished } = useSoundEffects();
+  const { playClick, playCorrect, playWrong, playStreak, playTick, playFinished } = useSoundEffects();
 
   const {
     questions,
@@ -96,8 +112,14 @@ export default function QuizScreen() {
   const [earnedPointsDisplay, setEarnedPointsDisplay] = useState<number | null>(null);
   const [missedReviewExpanded, setMissedReviewExpanded] = useState(false);
 
-  // Rewards state
+  // Rewards & game-feel state
   const [earnedXp, setEarnedXp] = useState<number>(0);
+  const [leveledUp, setLeveledUp] = useState<boolean>(false);
+  const [newLevel, setNewLevel] = useState<number | undefined>(undefined);
+  const [hasStartedRound, setHasStartedRound] = useState<boolean>(false);
+  const [paused, setPaused] = useState<boolean>(false);
+  const [exitConfirmVisible, setExitConfirmVisible] = useState<boolean>(false);
+  const [shakeTrigger, setShakeTrigger] = useState<number>(0);
   const resultsProcessed = useRef(false);
   const missedQuestionIds = useMemo(
     () => [...new Set(answers.filter(answer => !answer.isCorrect).map(answer => answer.questionId))],
@@ -113,7 +135,8 @@ export default function QuizScreen() {
     if (isAnswered || !currentQuestion) return;
     setIsAnswered(true);
     setSelectedOption(-1); // Timed out
-    playWrong();
+    setShakeTrigger(count => count + 1);
+    void playWrong();
     submitAnswer(currentQuestion.id, -1, 0, questionTimeLimit);
   };
 
@@ -122,7 +145,14 @@ export default function QuizScreen() {
     handleTimeExpire
   );
 
-  // Initialize timer on question change
+  // Subtle countdown tick on final 3 seconds
+  useEffect(() => {
+    if (status === 'playing' && hasStartedRound && !paused && !isAnswered && timeLeft > 0 && timeLeft <= 3) {
+      void playTick();
+    }
+  }, [hasStartedRound, isAnswered, paused, playTick, status, timeLeft]);
+
+  // Initialize timer on question change (only once player starts round)
   useEffect(() => {
     if (status === 'playing' && currentQuestion) {
       setIsAnswered(false);
@@ -130,9 +160,11 @@ export default function QuizScreen() {
       setEliminatedOptions([]);
       setEarnedPointsDisplay(null);
       resetTimer(currentQuestion.time_limit_seconds || 15);
-      startTimer();
+      if (hasStartedRound && !paused) {
+        startTimer();
+      }
     }
-  }, [currentQuestionIndex, status]);
+  }, [currentQuestionIndex, status, hasStartedRound]);
 
   // Handle Answer Selection
   const handleSelectOption = (index: number) => {
@@ -144,12 +176,13 @@ export default function QuizScreen() {
     const isCorrect = index === currentQuestion.correct_option_index;
     if (isCorrect) {
       if (currentStreak + 1 >= 3) {
-        playStreak();
+        void playStreak();
       } else {
-        playCorrect();
+        void playCorrect(currentStreak + 1);
       }
     } else {
-      playWrong();
+      setShakeTrigger(count => count + 1);
+      void playWrong();
     }
 
     submitAnswer(currentQuestion.id, index, timeLeft, questionTimeLimit);
@@ -219,6 +252,10 @@ export default function QuizScreen() {
         questions: questions.map(q => ({ id: q.id, category: q.category })),
       });
 
+      const previousLevel = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
+      const updatedLevel = Math.floor(roundRewards.progress.xp / XP_PER_LEVEL) + 1;
+      setLeveledUp(updatedLevel > previousLevel);
+      setNewLevel(updatedLevel);
       setEarnedXp(roundRewards.xpEarned);
       const categories = [...new Set(questions.map(question => question.category))];
       setProgress(recordGameResult(roundRewards.progress, {
@@ -276,36 +313,49 @@ export default function QuizScreen() {
     setScoreSubmitted(false);
     setScoreSubmissionError(null);
     setMissedReviewExpanded(false);
+    setLeveledUp(false);
+    setNewLevel(undefined);
+    setPaused(false);
+    setHasStartedRound(true);
     playClick();
 
     const shuffled = [...questionBank].sort(() => 0.5 - Math.random()).slice(0, 10);
     startQuiz(shuffled);
   };
 
-  // Exit Quiz with confirmation
+  // Pause & Exit with styled in-game modal
+  const handlePauseQuiz = () => {
+    if (status !== 'playing') return;
+    void playClick();
+    stopTimer();
+    setPaused(true);
+  };
+
+  const handleResumeQuiz = () => {
+    void playClick();
+    setPaused(false);
+    if (!isAnswered && hasStartedRound) {
+      startTimer();
+    }
+  };
+
   const handleExitQuiz = () => {
-    playClick();
-    if (status === 'playing') {
-      Alert.alert(
-        'Exit Quiz?',
-        'Your current progress in this round will be lost.',
-        [
-          { text: 'Keep Playing', style: 'cancel' },
-          {
-            text: 'Exit',
-            style: 'destructive',
-            onPress: () => {
-              stopTimer();
-              resetQuiz();
-              router.replace('/(tabs)');
-            },
-          },
-        ]
-      );
+    void playClick();
+    if (status === 'playing' && hasStartedRound) {
+      stopTimer();
+      setExitConfirmVisible(true);
     } else {
       resetQuiz();
       router.replace('/(tabs)');
     }
+  };
+
+  const confirmExitQuiz = () => {
+    setExitConfirmVisible(false);
+    setPaused(false);
+    stopTimer();
+    resetQuiz();
+    router.replace('/(tabs)');
   };
 
   const openFriendChallenge = () => {
@@ -320,11 +370,12 @@ export default function QuizScreen() {
   const handleShareScore = async () => {
     playClick();
     setShareError(null);
+    const grid = answers.map(a => (a.isCorrect ? '🟩' : '🟥')).join('');
     try {
       await Share.share({
         message: competition
-          ? `I scored ${score.toLocaleString()} points with a streak of ${bestStreak} in my THE UNPACKING: Play Along friend challenge. Use code ${competition.shareCode} to play the same questions.`
-          : `I scored ${score.toLocaleString()} points with a streak of ${bestStreak} in THE UNPACKING: Play Along. Can you beat my score?`,
+          ? `THE UNPACKING: Play Along\n${grid}\nScore: ${score.toLocaleString()} · Streak: ${bestStreak}\nChallenge code: ${competition.shareCode}`
+          : `THE UNPACKING: Play Along\n${grid}\nScore: ${score.toLocaleString()} · Streak: ${bestStreak}\nThink you can beat it?`,
       });
     } catch (error) {
       setShareError(error instanceof Error ? error.message : 'Could not share your score.');
@@ -334,7 +385,7 @@ export default function QuizScreen() {
   // Fallback if no questions are loaded
   if (!currentQuestion && status === 'playing') {
     return (
-      <SafeAreaView style={styles.centerContainer}>
+      <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.centerContainer}>
         <ActivityIndicator size="large" color={COLORS.primary} />
         <Text style={styles.loadingText}>Loading trivia challenge...</Text>
       </SafeAreaView>
@@ -349,33 +400,22 @@ export default function QuizScreen() {
     const isWin = accuracy >= 70;
 
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.safeArea}>
         <ConfettiOverlay active={isWin} />
-        <ScrollView contentContainerStyle={styles.resultsContent} showsVerticalScrollIndicator={false}>
-          {/* Header celebration */}
-          <View style={styles.celebrationBox} accessibilityLabel="Round complete">
-            <View style={styles.trophyCircle}>
-              <Text style={styles.trophyEmoji}>{isWin ? '🏆' : '🎯'}</Text>
-            </View>
-            <Text accessibilityRole="header" style={styles.resultsTitle}>
-              {accuracy === 100 ? 'Perfection!' : isWin ? 'Awesome Job!' : 'Good Effort!'}
-            </Text>
-            <Text style={styles.resultsSub}>
-              {isWin
+        <ScrollView contentContainerStyle={[styles.resultsContent, isCompact && styles.resultsContentCompact]} showsVerticalScrollIndicator={false}>
+          <ResultsCelebration
+            title={accuracy === 100 ? 'Perfection!' : isWin ? 'Awesome Job!' : 'Good Effort!'}
+            message={
+              isWin
                 ? 'You conquered this trivia round with flying colors.'
-                : 'Keep practicing to master all categories!'}
-            </Text>
-          </View>
-
-          {/* Main Score Card */}
-          <View style={styles.scoreCard}>
-            <Text style={styles.scoreCardLabel}>FINAL SCORE</Text>
-            <Text style={styles.scoreCardValue}>{score.toLocaleString()}</Text>
-            <View style={styles.xpEarnedPill}>
-              <Award size={14} color={COLORS.primaryDark} />
-              <Text style={styles.xpEarnedText}>+{earnedXp} Play Along XP</Text>
-            </View>
-          </View>
+                : 'Keep practicing to master all categories!'
+            }
+            score={score}
+            xp={earnedXp}
+            accuracy={accuracy}
+            leveledUp={leveledUp}
+            newLevel={newLevel}
+          />
 
           {/* Stats Breakdown */}
           <View style={styles.resultsStatsGrid}>
@@ -487,10 +527,14 @@ export default function QuizScreen() {
 
           {/* Actions */}
           <View style={styles.resultsActionGroup}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Play another round" style={styles.primaryActionBtn} onPress={handlePlayAgain} activeOpacity={0.85}>
-              <RotateCcw size={18} color={COLORS.white} />
-              <Text style={styles.primaryActionBtnText}>Play Again</Text>
-            </TouchableOpacity>
+            <GameButton
+              label="Play Again"
+              variant="primary"
+              haptic={false}
+              accessibilityLabel="Play another round"
+              leftIcon={<RotateCcw size={18} color={COLORS.white} />}
+              onPress={handlePlayAgain}
+            />
 
             <TouchableOpacity
               accessibilityRole="button"
@@ -523,7 +567,7 @@ export default function QuizScreen() {
 
   if (!currentQuestion) {
     return (
-      <SafeAreaView style={styles.centerContainer}>
+      <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.centerContainer}>
         <Text style={styles.emptyRoundTitle}>No active trivia round</Text>
         <Text style={styles.emptyRoundMessage}>Choose a game from the library to start playing.</Text>
         <TouchableOpacity
@@ -548,10 +592,37 @@ export default function QuizScreen() {
   const progressRatio = totalQuestions > 0 ? (currentQuestionIndex + 1) / totalQuestions : 0;
   const isTimeUrgent = timeLeft <= 5;
 
+  // Pre-game Briefing Card (no clock surprise!)
+  if (status === 'playing' && !hasStartedRound && currentQuestion) {
+    return (
+      <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.safeArea}>
+        <ScrollView contentContainerStyle={styles.briefingScroll} showsVerticalScrollIndicator={false}>
+          <GameBriefingCard
+            gameId="trivia-sprint"
+            title={competition ? 'Friend Challenge' : 'Trivia Sprint'}
+            subtitle="Beat the clock, build your streak multiplier, and use your 50:50 or +15s lifelines wisely."
+            questionCount={totalQuestions}
+            secondsPerQuestion={questionTimeLimit}
+            personalBest={progress.personalBests['trivia-sprint']}
+            onStart={() => {
+              setHasStartedRound(true);
+              resetTimer(questionTimeLimit);
+              startTimer();
+            }}
+            onCancel={() => {
+              resetQuiz();
+              router.replace('/(tabs)/games');
+            }}
+          />
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.safeArea}>
       {/* Top Bar */}
-      <View style={styles.topBar}>
+      <View style={[styles.topBar, isCompact && styles.topBarCompact]}>
         <TouchableOpacity accessibilityRole="button" style={styles.exitBtn} onPress={handleExitQuiz} accessibilityLabel="Exit Quiz">
           <X size={20} color={COLORS.dark} />
         </TouchableOpacity>
@@ -571,35 +642,35 @@ export default function QuizScreen() {
           </View>
         </View>
 
-        {/* Live Score */}
+        {/* Pause & Live Score */}
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Pause round"
+          style={styles.pauseBtn}
+          onPress={handlePauseQuiz}
+        >
+          <Pause size={16} color={COLORS.dark} />
+        </TouchableOpacity>
         <View style={styles.scoreBadge}>
           <Text style={styles.scoreText}>{score}</Text>
           <Text style={styles.scoreLabel}>PTS</Text>
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.quizScrollContent} showsVerticalScrollIndicator={false}>
-        {/* Streak & Timer Row */}
-        <View style={styles.statusRow}>
-          {/* Streak pill */}
+      <ScrollView
+        contentContainerStyle={[styles.quizScrollContent, isCompact && styles.quizScrollContentCompact]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Streak & Live Timer Bar */}
+        <View style={styles.timerRow}>
           <View style={styles.streakPill}>
-            <Flame size={18} color={currentStreak >= 3 ? '#EA4335' : '#FA7B17'} />
+            <Flame size={16} color={currentStreak >= 3 ? COLORS.red : COLORS.orange} fill={currentStreak >= 3 ? COLORS.redLight : COLORS.orangeLight} />
             <Text style={styles.streakPillText}>
-              {currentStreak} {currentStreak >= 5 ? '🔥 1.5x' : currentStreak >= 3 ? '⚡ 1.2x' : 'Streak'}
+              {currentStreak}{currentStreak >= 5 ? ' · 1.5×' : currentStreak >= 3 ? ' · 1.2×' : ' streak'}
             </Text>
           </View>
-
-          {/* Countdown timer */}
-          <View
-            accessibilityLabel={`${timeLeft} seconds remaining`}
-            accessibilityRole="timer"
-            accessibilityValue={{ min: 0, max: questionTimeLimit, now: timeLeft }}
-            style={[styles.timerBadge, isTimeUrgent && styles.timerBadgeUrgent]}
-          >
-            <Clock size={16} color={isTimeUrgent ? '#EA4335' : COLORS.blue} />
-            <Text style={[styles.timerText, isTimeUrgent && styles.timerTextUrgent]}>
-              {timeLeft}s
-            </Text>
+          <View style={styles.timerBarWrap}>
+            <TimerBar timeLeft={timeLeft} totalTime={questionTimeLimit} />
           </View>
         </View>
 
@@ -640,8 +711,14 @@ export default function QuizScreen() {
           </TouchableOpacity>
         </View>
 
+        <ShakeView trigger={shakeTrigger}>
+        <QuestionSlide slideKey={currentQuestionIndex} style={styles.questionSlideWrap}>
         {/* Question Card */}
         <View style={styles.questionCard}>
+          <ScorePopup
+            points={isAnswered && selectedOption === currentQuestion.correct_option_index ? earnedPointsDisplay : null}
+            triggerKey={`${currentQuestionIndex}-${isAnswered}`}
+          />
           <View style={styles.metaRow}>
             <View style={styles.categoryPill}>
               <Text style={styles.categoryPillText}>
@@ -656,7 +733,7 @@ export default function QuizScreen() {
             </View>
           </View>
 
-          <Text style={styles.questionText}>{currentQuestion.question_text}</Text>
+          <Text style={[styles.questionText, isCompact && styles.questionTextCompact]}>{currentQuestion.question_text}</Text>
 
           {/* Code snippet if present */}
           {currentQuestion.code_snippet && (
@@ -695,16 +772,23 @@ export default function QuizScreen() {
                 <View
                   style={[
                     styles.optionLabelBox,
-                    {
-                      backgroundColor: isAnswered && isCorrect
-                        ? '#34A853'
-                        : isWrong
-                        ? '#EA4335'
-                        : COLORS.blueDark,
-                    },
+                    isAnswered && isCorrect
+                      ? styles.optionLabelBoxCorrect
+                      : isWrong
+                      ? styles.optionLabelBoxWrong
+                      : styles.optionLabelBoxDefault,
                   ]}
                 >
-                  <Text style={styles.optionLabelLetter}>{OPTION_LABELS[index]}</Text>
+                  <Text
+                    style={[
+                      styles.optionLabelLetter,
+                      !isAnswered || (!isCorrect && !isWrong)
+                        ? styles.optionLabelLetterDefault
+                        : styles.optionLabelLetterReveal,
+                    ]}
+                  >
+                    {OPTION_LABELS[index]}
+                  </Text>
                 </View>
 
                 <Text
@@ -724,6 +808,8 @@ export default function QuizScreen() {
             );
           })}
         </View>
+        </QuestionSlide>
+        </ShakeView>
 
         {/* Explanation & Next Button Banner */}
         {isAnswered && (
@@ -761,15 +847,43 @@ export default function QuizScreen() {
               <Text style={styles.explanationBody}>{currentQuestion.explanation}</Text>
             ) : null}
 
-            <TouchableOpacity accessibilityRole="button" style={styles.nextBtn} onPress={handleNext} activeOpacity={0.85}>
-              <Text style={styles.nextBtnText}>
-                {currentQuestionIndex + 1 >= totalQuestions ? 'View Results' : 'Next Question'}
-              </Text>
-              <ChevronRight size={18} color={COLORS.white} />
-            </TouchableOpacity>
+            <GameButton
+              label={currentQuestionIndex + 1 >= totalQuestions ? 'View Results' : 'Next Question'}
+              variant="primary"
+              compact
+              haptic={false}
+              rightIcon={<ChevronRight size={18} color={COLORS.white} />}
+              onPress={handleNext}
+            />
           </View>
         )}
       </ScrollView>
+
+      <ConfirmModal
+        visible={paused}
+        title="Round paused"
+        message="Catch your breath. Your timer is stopped until you resume."
+        confirmLabel="Resume"
+        cancelLabel="Exit Round"
+        tone="neutral"
+        icon="pause"
+        onConfirm={handleResumeQuiz}
+        onCancel={confirmExitQuiz}
+      />
+
+      <ConfirmModal
+        visible={exitConfirmVisible}
+        title="Exit this round?"
+        message="Your current progress and score for this round will be lost."
+        confirmLabel="Exit"
+        cancelLabel="Keep Playing"
+        tone="danger"
+        onConfirm={confirmExitQuiz}
+        onCancel={() => {
+          setExitConfirmVisible(false);
+          if (!isAnswered && !paused && hasStartedRound) startTimer();
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -808,10 +922,32 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
+  briefingScroll: {
+    flexGrow: 1,
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+    justifyContent: 'center',
+  },
+  pauseBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.background,
+    marginRight: 6,
+  },
+  topBarCompact: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
   exitBtn: {
-    padding: 6,
-    borderRadius: 10,
-    backgroundColor: '#F1F5F9',
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: COLORS.background,
   },
   topCenter: {
     flex: 1,
@@ -845,9 +981,10 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   scoreText: {
-    fontSize: 13,
-    fontWeight: '900',
+    fontSize: 14,
+    fontWeight: '700',
     color: COLORS.primaryDark,
+    ...TABULAR_NUMS,
   },
   scoreLabel: {
     fontSize: 8,
@@ -861,6 +998,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.md,
     paddingBottom: SPACING.xxl,
+  },
+  quizScrollContentCompact: {
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 24,
+  },
+  timerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: SPACING.md,
+  },
+  timerBarWrap: {
+    flex: 1,
+  },
+  questionSlideWrap: {
+    position: 'relative',
   },
   statusRow: {
     flexDirection: 'row',
@@ -977,10 +1131,14 @@ const styles = StyleSheet.create({
   },
   questionText: {
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: '700',
     color: COLORS.white,
-    lineHeight: 32,
+    lineHeight: 31,
     letterSpacing: -0.2,
+  },
+  questionTextCompact: {
+    fontSize: 19,
+    lineHeight: 27,
   },
   codeSnippetBox: {
     backgroundColor: '#0F172A',
@@ -1004,22 +1162,38 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
     borderRadius: 16,
     borderWidth: 1.5,
+    borderBottomWidth: 4,
     borderColor: COLORS.border,
-    minHeight: 66,
+    borderBottomColor: COLORS.borderDark,
+    minHeight: 64,
     ...SHADOWS.sm,
   },
   optionLabelBox: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
+    width: 32,
+    height: 32,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: SPACING.sm,
+    marginRight: SPACING.md,
+  },
+  optionLabelBoxDefault: {
+    backgroundColor: COLORS.blueLight,
+  },
+  optionLabelBoxCorrect: {
+    backgroundColor: COLORS.green,
+  },
+  optionLabelBoxWrong: {
+    backgroundColor: COLORS.red,
   },
   optionLabelLetter: {
-    color: '#FFFFFF',
-    fontWeight: '900',
+    fontWeight: '700',
     fontSize: 13,
+  },
+  optionLabelLetterDefault: {
+    color: COLORS.blueDark,
+  },
+  optionLabelLetterReveal: {
+    color: COLORS.white,
   },
   optionText: {
     flex: 1,
@@ -1120,6 +1294,11 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.xxl,
     alignItems: 'center',
   },
+  resultsContentCompact: {
+    paddingHorizontal: 16,
+    paddingTop: 20,
+    paddingBottom: 24,
+  },
   celebrationBox: {
     alignItems: 'center',
     marginBottom: SPACING.lg,
@@ -1172,24 +1351,27 @@ const styles = StyleSheet.create({
   },
   scoreCardValue: {
     fontSize: 42,
-    fontWeight: '900',
+    fontWeight: '700',
     color: COLORS.dark,
     marginVertical: 4,
     letterSpacing: -1,
+    ...TABULAR_NUMS,
   },
   xpEarnedPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#FEF3C7',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
+    gap: 5,
+    backgroundColor: COLORS.goldLight,
+    borderWidth: 1,
+    borderColor: '#F3DC9A',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
   },
   xpEarnedText: {
     fontSize: 12,
-    fontWeight: '800',
-    color: COLORS.primaryDark,
+    fontWeight: '700',
+    color: COLORS.goldDark,
   },
   resultsStatsGrid: {
     flexDirection: 'row',
@@ -1303,9 +1485,11 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   secondaryActionBtnText: {
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: 14,
+    fontWeight: '700',
     color: COLORS.dark,
+    textAlign: 'center',
+    flexShrink: 1,
   },
   shareBtn: {
     flexDirection: 'row',

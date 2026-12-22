@@ -9,6 +9,7 @@ import { Text, TextInput } from '@/components/AppText';
 import { Clock3, MessageCircle, Scale } from 'lucide-react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { GameFrame, GameSummary } from '@/components/games/GameFrame';
+import { QuestionSlide, TimerBar } from '@/components/ui';
 import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import {
   DEBATE_PROMPTS,
@@ -347,12 +348,13 @@ function LegacyActivityGameScreen() {
       ) : prompt ? (
         <>
           {config.duration !== null && timerStarted && (
-            <View style={styles.timerCard}>
-              <Clock3 size={17} color={timeLeft <= 3 ? COLORS.red : COLORS.blueDark} />
-              <Text style={[styles.timerText, timeLeft <= 3 && styles.timerUrgent]}>{timeLeft}s</Text>
-              <Text style={styles.timerHint}>{mode === 'explain-in-30' ? 'Think and type' : 'Make it count'}</Text>
-            </View>
+            <TimerBar
+              timeLeft={timeLeft}
+              totalTime={config.duration}
+              label={mode === 'explain-in-30' ? 'Think and type' : 'Make it count'}
+            />
           )}
+          <QuestionSlide slideKey={questionIndex} style={{ gap: SPACING.lg }}>
           <View style={styles.promptCard}>
             <Text style={styles.category}>{prompt.category}</Text>
             <Text style={styles.promptText}>{prompt.prompt}</Text>
@@ -369,7 +371,9 @@ function LegacyActivityGameScreen() {
                   style={[styles.perspectiveOption, selectedPerspective === index && styles.optionSelected]}
                   onPress={() => setSelectedPerspective(index)}
                 >
-                  <Text style={styles.optionLetter}>{String.fromCharCode(65 + index)}</Text>
+                  <View style={styles.optionLetterBadge}>
+                    <Text style={styles.optionLetter}>{String.fromCharCode(65 + index)}</Text>
+                  </View>
                   <Text style={styles.optionText}>{perspective}</Text>
                 </TouchableOpacity>
               ))}
@@ -425,7 +429,7 @@ function LegacyActivityGameScreen() {
             <View style={styles.responseForm}>
               <View style={styles.inputHeading}>
                 <MessageCircle size={16} color={COLORS.blueDark} />
-                <Text style={styles.sectionTitle}>
+                <Text style={styles.inputHeadingTitle}>
                   {mode === 'no-yes-or-no' ? 'Type your answer' : mode === 'explain-in-30' ? 'Type your explanation' : 'Type your argument'}
                 </Text>
               </View>
@@ -476,6 +480,7 @@ function LegacyActivityGameScreen() {
               </TouchableOpacity>
             </View>
           )}
+          </QuestionSlide>
         </>
       ) : null}
     </GameFrame>
@@ -511,7 +516,8 @@ const styles = StyleSheet.create({
   },
   category: { color: COLORS.primaryDark, fontSize: 10, fontWeight: '900', letterSpacing: 0.8, textTransform: 'uppercase' },
   promptText: { color: COLORS.dark, fontSize: 19, lineHeight: 28, fontWeight: '800', textAlign: 'center' },
-  sectionTitle: { flex: 1, color: COLORS.dark, fontSize: 13, fontWeight: '900' },
+  sectionTitle: { color: COLORS.dark, fontSize: 14, fontWeight: '700' },
+  inputHeadingTitle: { flex: 1, color: COLORS.dark, fontSize: 14, fontWeight: '700' },
   perspectiveOption: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -519,12 +525,14 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1.5,
     borderColor: COLORS.border,
-    borderRadius: 15,
-    padding: SPACING.md,
+    borderRadius: 16,
+    padding: 14,
+    ...SHADOWS.sm,
   },
   optionSelected: { backgroundColor: COLORS.blueLight, borderColor: COLORS.blue },
-  optionLetter: { color: COLORS.blueDark, fontSize: 12, fontWeight: '900' },
-  optionText: { flex: 1, color: COLORS.dark, fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  optionLetterBadge: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.blueLight },
+  optionLetter: { color: COLORS.blueDark, fontSize: 12, fontWeight: '700' },
+  optionText: { flex: 1, color: COLORS.dark, fontSize: 13, lineHeight: 19, fontWeight: '600' },
   noRightAnswer: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm, backgroundColor: COLORS.purpleLight, borderRadius: 14, padding: SPACING.md },
   noRightAnswerText: { flex: 1, color: COLORS.dark, fontSize: 11, lineHeight: 16 },
   sideRow: { flexDirection: 'row', gap: SPACING.md },

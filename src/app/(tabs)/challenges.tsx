@@ -1,16 +1,18 @@
 import React from 'react';
 import {
   ActivityIndicator,
-  SafeAreaView,
   ScrollView,
-  StyleSheet,
+  StyleSheet,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '@/components/AppText';
 import { useRouter } from 'expo-router';
 import { CalendarDays, CheckCircle2, ChevronRight, Lock, Target } from 'lucide-react-native';
-import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
+import { COLORS, SHADOWS, SPACING, TABULAR_NUMS } from '@/constants/theme';
+import { GameIcon } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
 import { useQuestionBank } from '@/hooks/useQuestionBank';
@@ -39,6 +41,8 @@ function pickQuestions(
 
 export default function ChallengesScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isCompact = width < 420;
   const { user, loading: authLoading } = useAuth();
   const { progress } = usePlayerProgress(user?.uid ?? null, authLoading);
   const { questions, ready, error: questionError } = useQuestionBank();
@@ -74,14 +78,15 @@ export default function ChallengesScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Challenges</Text>
-        <Text style={styles.headerSubtitle}>Daily goals, weekly spotlights, and story quests</Text>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
+      <View style={[styles.header, isCompact && styles.headerCompact]}>
+        <Text style={styles.headerEyebrow}>DAILY &amp; STORY</Text>
+        <Text style={[styles.headerTitle, isCompact && styles.headerTitleCompact]}>Challenges</Text>
+        <Text style={styles.headerSubtitle}>Daily goals, weekly spotlights, and story quests.</Text>
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, isCompact && styles.scrollContentCompact]}
         showsVerticalScrollIndicator={false}
       >
         {!ready && (
@@ -102,20 +107,24 @@ export default function ChallengesScreen() {
           </View>
         )}
         <TouchableOpacity
+          accessibilityRole="button"
           style={[styles.featuredCard, !ready && styles.disabledCard]}
           onPress={startDailyChallenge}
-          activeOpacity={0.85}
+          activeOpacity={0.88}
           disabled={!ready}
         >
+          <View style={styles.featuredGlow} pointerEvents="none" />
           <View style={styles.featuredIcon}>
-            <CalendarDays size={22} color={COLORS.dark} />
+            <CalendarDays size={22} color={COLORS.white} />
           </View>
           <View style={styles.featuredCopy}>
-            <Text style={styles.cardEyebrow}>DAILY CHALLENGE</Text>
+            <Text style={styles.featuredEyebrow}>DAILY CHALLENGE</Text>
             <Text style={styles.featuredTitle}>Five-question sprint</Text>
             <Text style={styles.featuredDescription}>A fresh mixed round worth +10 XP on completion.</Text>
           </View>
-          <ChevronRight size={20} color={COLORS.white} />
+          <View style={styles.featuredChevron}>
+            <ChevronRight size={19} color={COLORS.white} />
+          </View>
         </TouchableOpacity>
 
         <View style={styles.section}>
@@ -124,16 +133,20 @@ export default function ChallengesScreen() {
             const complete = progress.completedDailyMissionIds.includes(mission.id);
             return (
               <View key={mission.id} style={[styles.goalCard, complete && styles.goalComplete]}>
-                {complete
-                  ? <CheckCircle2 size={20} color={COLORS.green} />
-                  : <Target size={20} color={COLORS.blue} />}
+                <View style={[styles.goalIconWrap, complete && styles.goalIconComplete]}>
+                  {complete
+                    ? <CheckCircle2 size={18} color={COLORS.greenDark} />
+                    : <Target size={18} color={COLORS.blueDark} />}
+                </View>
                 <View style={styles.goalCopy}>
                   <Text style={[styles.goalTitle, complete && styles.goalTitleComplete]}>
                     {mission.title}
                   </Text>
                   <Text style={styles.goalDescription}>{mission.description}</Text>
                 </View>
-                <Text style={styles.rewardText}>+{mission.rewardXp} XP</Text>
+                <View style={[styles.rewardPill, complete && styles.rewardPillComplete]}>
+                  <Text style={[styles.rewardText, complete && styles.rewardTextComplete]}>+{mission.rewardXp} XP</Text>
+                </View>
               </View>
             );
           })}
@@ -142,17 +155,21 @@ export default function ChallengesScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Weekly spotlight</Text>
           <TouchableOpacity
+            accessibilityRole="button"
+            activeOpacity={0.85}
             style={[styles.eventCard, !ready && styles.disabledCard]}
             onPress={() => startWeeklyChallenge(weeklyEvent.event)}
             disabled={!ready}
           >
-            <Text style={styles.eventEmoji}>{weeklyEvent.event.emoji}</Text>
+            <GameIcon id={weeklyEvent.event.id} kind="event" size={50} />
             <View style={styles.eventCopy}>
-              <Text style={styles.cardEyebrow}>THIS WEEK</Text>
+              <Text style={styles.eventEyebrow}>THIS WEEK</Text>
               <Text style={styles.eventTitle}>{weeklyEvent.event.title}</Text>
               <Text style={styles.eventDescription}>{weeklyEvent.event.description}</Text>
             </View>
-            <Text style={styles.eventXp}>+20 XP</Text>
+            <View style={styles.eventXpPill}>
+              <Text style={styles.eventXp}>+20 XP</Text>
+            </View>
           </TouchableOpacity>
         </View>
 
@@ -164,24 +181,29 @@ export default function ChallengesScreen() {
             return (
               <TouchableOpacity
                 key={quest.id}
+                accessibilityRole="button"
                 style={[styles.questCard, (!unlocked || !ready) && styles.disabledCard]}
                 onPress={() => startStoryChallenge(quest)}
                 disabled={!unlocked || !ready}
                 activeOpacity={0.85}
               >
-                <Text style={styles.questEmoji}>{quest.emoji}</Text>
+                <GameIcon id={quest.id} kind="event" size={46} />
                 <View style={styles.questCopy}>
                   <Text style={styles.questTitle}>{quest.title}</Text>
                   <Text style={styles.questDescription}>{quest.description}</Text>
                   <Text style={styles.questLocation}>{quest.location}</Text>
                 </View>
                 {complete ? (
-                  <CheckCircle2 size={20} color={COLORS.green} />
+                  <View style={styles.questCompleteIcon}>
+                    <CheckCircle2 size={18} color={COLORS.greenDark} />
+                  </View>
                 ) : unlocked ? (
-                  <Text style={styles.questXp}>+25 XP</Text>
+                  <View style={styles.questXpPill}>
+                    <Text style={styles.questXp}>+25 XP</Text>
+                  </View>
                 ) : (
                   <View style={styles.lockedBadge}>
-                    <Lock size={13} color={COLORS.gray} />
+                    <Lock size={12} color={COLORS.gray} />
                     <Text style={styles.lockedText}>Lv {quest.requiredLevel}</Text>
                   </View>
                 )}
@@ -202,90 +224,121 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: 20,
     paddingTop: 18,
-    paddingBottom: 16,
-    backgroundColor: COLORS.background,
+    paddingBottom: 14,
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
-  headerTitle: { fontSize: 24, lineHeight: 30, fontWeight: '900', color: COLORS.dark },
-  headerSubtitle: { marginTop: 4, fontSize: 13, lineHeight: 18, color: COLORS.gray, fontWeight: '600' },
-  scrollContent: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40, gap: 18, backgroundColor: COLORS.background },
+  headerCompact: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12 },
+  headerEyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.3, color: COLORS.primaryDark },
+  headerTitle: { marginTop: 2, fontSize: 24, lineHeight: 30, fontWeight: '700', color: COLORS.dark, letterSpacing: -0.3 },
+  headerTitleCompact: { fontSize: 22, lineHeight: 27 },
+  headerSubtitle: { marginTop: 2, fontSize: 13, lineHeight: 18, color: COLORS.gray, fontWeight: '500' },
+  scrollContent: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32, gap: 20, backgroundColor: COLORS.background, flexGrow: 1 },
+  scrollContentCompact: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24, gap: 16 },
   questionBankStatus: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.sm, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 14, paddingHorizontal: SPACING.md },
-  questionBankNotice: { padding: SPACING.md, backgroundColor: COLORS.blueLight, borderWidth: 1, borderColor: '#C9DCF8', borderRadius: 14 },
-  questionBankStatusText: { color: COLORS.blueDark, fontSize: 11, lineHeight: 16 },
+  questionBankNotice: { padding: SPACING.md, backgroundColor: COLORS.blueLight, borderWidth: 1, borderColor: COLORS.blueBorder, borderRadius: 14 },
+  questionBankStatusText: { color: COLORS.blueDark, fontSize: 12, lineHeight: 17 },
   featuredCard: {
+    overflow: 'hidden',
+    position: 'relative',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
-    backgroundColor: COLORS.primaryLight,
-    borderRadius: 20,
+    gap: 14,
+    backgroundColor: COLORS.dark,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: '#F1B5B5',
-    padding: SPACING.lg,
+    borderBottomWidth: 4,
+    borderColor: COLORS.darkBorder,
+    borderBottomColor: '#0B0D14',
+    padding: 18,
+    ...SHADOWS.lg,
   },
+  featuredGlow: { position: 'absolute', top: -40, right: -30, width: 140, height: 140, borderRadius: 70, backgroundColor: 'rgba(201, 42, 55, 0.28)' },
   featuredIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+    width: 48,
+    height: 48,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.primary,
   },
-  featuredCopy: { flex: 1 },
-  cardEyebrow: { fontSize: 10, fontWeight: '900', color: COLORS.primaryDark, letterSpacing: 0.6 },
-  featuredTitle: { marginTop: 3, fontSize: 17, fontWeight: '900', color: COLORS.dark },
-  featuredDescription: { marginTop: 3, fontSize: 12, color: COLORS.gray, lineHeight: 17 },
+  featuredCopy: { flex: 1, minWidth: 0 },
+  featuredEyebrow: { fontSize: 10, fontWeight: '700', color: COLORS.gold, letterSpacing: 1.1 },
+  featuredTitle: { marginTop: 3, fontSize: 18, fontWeight: '700', color: COLORS.white, letterSpacing: -0.2 },
+  featuredDescription: { marginTop: 3, fontSize: 12, color: '#CBD1DF', lineHeight: 17 },
+  featuredChevron: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
   disabledCard: { opacity: 0.55 },
-  section: { gap: SPACING.sm },
-  sectionTitle: { fontSize: 16, fontWeight: '900', color: COLORS.dark },
+  section: { gap: 10 },
+  sectionTitle: { fontSize: 17, fontWeight: '700', color: COLORS.dark, letterSpacing: -0.2 },
   goalCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
+    gap: 12,
     backgroundColor: COLORS.surface,
-    borderRadius: 16,
+    borderRadius: 17,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: SPACING.md,
+    padding: 14,
+    ...SHADOWS.sm,
   },
-  goalComplete: { backgroundColor: COLORS.greenLight, borderColor: '#B7E2C2' },
-  goalCopy: { flex: 1 },
-  goalTitle: { fontSize: 14, fontWeight: '800', color: COLORS.dark },
+  goalComplete: { backgroundColor: COLORS.greenLight, borderColor: COLORS.greenBorder },
+  goalIconWrap: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.blueLight },
+  goalIconComplete: { backgroundColor: COLORS.white },
+  goalCopy: { flex: 1, minWidth: 0 },
+  goalTitle: { fontSize: 14, fontWeight: '700', color: COLORS.dark },
   goalTitleComplete: { color: COLORS.greenDark },
-  goalDescription: { marginTop: 2, fontSize: 12, color: COLORS.gray },
-  rewardText: { fontSize: 12, fontWeight: '900', color: COLORS.primaryDark },
+  goalDescription: { marginTop: 2, fontSize: 12, color: COLORS.gray, lineHeight: 17 },
+  rewardPill: { flexShrink: 0, backgroundColor: COLORS.primaryLight, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  rewardPillComplete: { backgroundColor: COLORS.white },
+  rewardText: { fontSize: 11, fontWeight: '700', color: COLORS.primaryDark, ...TABULAR_NUMS },
+  rewardTextComplete: { color: COLORS.greenDark },
   eventCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
+    gap: 14,
     backgroundColor: COLORS.blueLight,
-    borderRadius: 18,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#C9DCF8',
-    padding: SPACING.lg,
+    borderColor: COLORS.blueBorder,
+    padding: 16,
+    ...SHADOWS.sm,
   },
-  eventEmoji: { fontSize: 34 },
-  eventCopy: { flex: 1 },
-  eventTitle: { marginTop: 2, fontSize: 15, fontWeight: '900', color: COLORS.dark },
-  eventDescription: { marginTop: 3, fontSize: 12, color: COLORS.gray, lineHeight: 17 },
-  eventXp: { fontSize: 12, fontWeight: '900', color: COLORS.blueDark },
+  eventEmojiWrap: { width: 52, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.white },
+  eventEmoji: { fontSize: 28 },
+  eventCopy: { flex: 1, minWidth: 0 },
+  eventEyebrow: { fontSize: 10, fontWeight: '700', color: COLORS.blueDark, letterSpacing: 1 },
+  eventTitle: { marginTop: 2, fontSize: 16, fontWeight: '700', color: COLORS.dark },
+  eventDescription: { marginTop: 3, fontSize: 12, color: '#425574', lineHeight: 17 },
+  eventXpPill: { flexShrink: 0, backgroundColor: COLORS.white, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
+  eventXp: { fontSize: 11, fontWeight: '700', color: COLORS.blueDark, ...TABULAR_NUMS },
   questCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
+    gap: 13,
     backgroundColor: COLORS.surface,
     borderRadius: 18,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: SPACING.md,
+    padding: 14,
     ...SHADOWS.sm,
   },
-  questEmoji: { fontSize: 30 },
-  questCopy: { flex: 1 },
-  questTitle: { fontSize: 15, fontWeight: '900', color: COLORS.dark },
-  questDescription: { marginTop: 3, fontSize: 12, color: COLORS.gray, lineHeight: 16 },
-  questLocation: { marginTop: 4, fontSize: 10, fontWeight: '800', color: COLORS.blueDark },
-  questXp: { fontSize: 12, fontWeight: '900', color: COLORS.primaryDark },
-  lockedBadge: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  lockedText: { fontSize: 11, fontWeight: '800', color: COLORS.gray },
+  questEmojiWrap: { width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.background },
+  questEmoji: { fontSize: 25 },
+  questCopy: { flex: 1, minWidth: 0 },
+  questTitle: { fontSize: 15, fontWeight: '700', color: COLORS.dark },
+  questDescription: { marginTop: 2, fontSize: 12, color: COLORS.gray, lineHeight: 17 },
+  questLocation: { marginTop: 4, fontSize: 11, fontWeight: '600', color: COLORS.blueDark },
+  questCompleteIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.greenLight },
+  questXpPill: { flexShrink: 0, backgroundColor: COLORS.goldLight, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  questXp: { fontSize: 11, fontWeight: '700', color: COLORS.goldDark, ...TABULAR_NUMS },
+  lockedBadge: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: COLORS.borderLight, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5 },
+  lockedText: { fontSize: 11, fontWeight: '700', color: COLORS.gray },
 });
