@@ -42,7 +42,7 @@ import { updateProfile } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
-import { useQuestionBank } from '@/hooks/useQuestionBank';
+import { DEFAULT_TRIVIA_QUESTIONS } from '@/data/questions';
 import {
   XP_PER_LEVEL,
   PLAYER_AVATARS,
@@ -63,7 +63,7 @@ export default function ProfileScreen() {
   const { account } = useLocalSearchParams<{ account?: string }>();
   const { user, loading: authLoading, loginWithEmail, signUpWithEmail, loginWithGoogle, loginAnonymously, logout, error: authError } = useAuth();
   const { progress, setProgress, ready, cloudConnected, error: progressSyncError, retrySync } = usePlayerProgress(user?.uid ?? null, authLoading);
-  const { questions } = useQuestionBank();
+  const questions = DEFAULT_TRIVIA_QUESTIONS;
   const { startQuiz } = useQuizStore();
   const { playClick, playCorrect } = useSoundEffects();
   const isGuest = !user || user.isAnonymous;
@@ -838,7 +838,7 @@ export default function ProfileScreen() {
                       <Text style={styles.historyReviewQuestionNumber}>QUESTION {index + 1}</Text>
                       <Text style={styles.historyReviewQuestionText}>{question.question_text}</Text>
                       <Text style={styles.historyReviewCorrectAnswer}>
-                        Correct answer: {question.options[question.correct_option_index]}
+                        Correct answer: {question.options[question.correct_option_index ?? -1]}
                       </Text>
                       {question.explanation ? (
                         <Text style={styles.historyReviewExplanation}>{question.explanation}</Text>

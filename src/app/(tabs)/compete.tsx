@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   StyleSheet,
@@ -15,77 +15,71 @@ import { Text, TextInput } from '@/components/AppText';
 import { Trophy, Users, Swords, Share2, AlertCircle, RefreshCw, RotateCcw, Play } from 'lucide-react-native';
 import { COLORS, LAYOUT, SHADOWS, SPACING, TABULAR_NUMS } from '@/constants/theme';
 import { GameIcon, LeaderboardSkeleton, TrophyBadge } from '@/components/ui';
-import { collection, onSnapshot } from 'firebase/firestore';
-import { getFirebaseDb } from '@/lib/firebase';
 import { useAuth } from '@/hooks/useAuth';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
 import { useQuizStore } from '@/store/useQuizStore';
-import { useQuestionBank } from '@/hooks/useQuestionBank';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { DEFAULT_TRIVIA_QUESTIONS } from '@/data/questions';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { SERVER_TRIVIA_RUN } from '@/types/quiz';
 import { GAME_CATALOG } from '@/data/games';
-import { BIBLE_LETTER_PROMPTS } from '@/data/bible-az';
-import { BIBLE_BLUFF_PROMPTS } from '@/data/bible-or-bluff';
-import { BIBLICAL_STATEMENTS } from '@/data/is-it-biblical';
-import { SCRIPTURE_COMPLETIONS } from '@/data/complete-scripture';
-import { DEBATE_PROMPTS, EXPLAIN_TOPICS, NO_YES_NO_PROMPTS, WHAT_WOULD_YOU_DO_PROMPTS } from '@/data/reflection-games';
-import { WHO_AM_I_CHARACTERS } from '@/data/who-am-i';
-import { COMMUNITY_GAME_PROMPTS } from '@/data/community-games';
 import {
-  CHALLENGE_GAME_IDS,
-  createFriendChallenge,
-  getRecentFriendChallenges,
-  joinFriendChallenge,
-  type ChallengeGameId,
-  type RecentFriendChallenge,
-} from '@/lib/gameServices';
+  createChallenge,
+  getLeaderboard,
+  joinChallenge,
+  listChallenges,
+  rematchChallenge,
+  type ChallengeHistoryItem,
+  type ChallengeSummary,
+  type LeaderboardPeriod,
+  type LeaderboardResponse,
+} from '@/lib/api';
 
-type LeaderboardEntry = {
-  id: string;
-  name: string;
-  score: number;
-  date: number;
-  correctAnswers?: number;
-  totalQuestions?: number;
-  uid?: string;
-  avatar?: string;
+/**
+ * The games friends can challenge each other in. The server has no challenges for
+ * the reflection games or the community games, and Who Am I isn't played on it yet.
+ */
+const CHALLENGE_GAME_IDS = [
+  'trivia-sprint',
+  'is-it-biblical',
+  'bible-or-bluff',
+  'complete-scripture',
+  'bible-a-z',
+] as const;
+type ChallengeGameId = (typeof CHALLENGE_GAME_IDS)[number];
+const CODE_LENGTH = 10;
+
+const OUTCOME_LABELS: Record<ChallengeHistoryItem['outcome'], string> = {
+  won: 'You won',
+  lost: 'You lost',
+  draw: 'Draw',
+  waiting: 'Waiting for your friend',
+  pending: 'Ready when you are',
+  expired: 'Expired',
 };
 
-type Period = 'today' | 'week' | 'month' | 'all';
-type CreatedChallenge = Awaited<ReturnType<typeof createFriendChallenge>>;
+/** Each game has its own board. Who Am I has none until its rounds are played on the server. */
+const BOARD_GAME_IDS = [
+  'trivia-sprint',
+  'is-it-biblical',
+  'bible-or-bluff',
+  'complete-scripture',
+  'bible-a-z',
+  'no-yes-or-no',
+  'explain-in-30',
+  'what-would-you-do',
+  'ten-second-debate',
+] as const;
+type BoardGameId = (typeof BOARD_GAME_IDS)[number];
 
-function chooseChallengeItems(gameId: ChallengeGameId, questionBank: { id: string }[]) {
-  const promptIds: Record<Exclude<ChallengeGameId, 'trivia-sprint'>, string[]> = {
-    'who-am-i': WHO_AM_I_CHARACTERS.map(item => item.id),
-    'is-it-biblical': BIBLICAL_STATEMENTS.map(item => item.id),
-    'bible-or-bluff': BIBLE_BLUFF_PROMPTS.map(item => item.id),
-    'bible-a-z': BIBLE_LETTER_PROMPTS.map(item => item.letter),
-    'no-yes-or-no': NO_YES_NO_PROMPTS.map(item => item.id),
-    'explain-in-30': EXPLAIN_TOPICS.map(item => item.id),
-    'complete-scripture': SCRIPTURE_COMPLETIONS.map(item => item.id),
-    'what-would-you-do': WHAT_WOULD_YOU_DO_PROMPTS.map(item => item.id),
-    'ten-second-debate': DEBATE_PROMPTS.map(item => item.id),
-    'quick-fire': COMMUNITY_GAME_PROMPTS['quick-fire'].map(item => item.id),
-    'would-you-rather': COMMUNITY_GAME_PROMPTS['would-you-rather'].map(item => item.id),
-    'complete-the-statement': COMMUNITY_GAME_PROMPTS['complete-the-statement'].map(item => item.id),
-    'fact-or-fiction': COMMUNITY_GAME_PROMPTS['fact-or-fiction'].map(item => item.id),
-    'hot-takes': COMMUNITY_GAME_PROMPTS['hot-takes'].map(item => item.id),
-    'guess-the-word': COMMUNITY_GAME_PROMPTS['guess-the-word'].map(item => item.id),
-    'one-minute-challenge': COMMUNITY_GAME_PROMPTS['one-minute-challenge'].map(item => item.id),
-  };
-  const sourceIds = gameId === 'trivia-sprint'
-    ? questionBank.map(question => question.id)
-    : promptIds[gameId];
-  const shuffled = [...sourceIds];
-  for (let index = shuffled.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(Math.random() * (index + 1));
-    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
-  }
-  const count = ['no-yes-or-no', 'explain-in-30', 'what-would-you-do', 'ten-second-debate',
-    'would-you-rather', 'hot-takes', 'one-minute-challenge'].includes(gameId)
-    ? 3
-    : 5;
-  return shuffled.slice(0, Math.min(count, shuffled.length));
-}
+const PERIODS: { id: LeaderboardPeriod; label: string }[] = [
+  { id: 'day', label: 'Today' },
+  { id: 'week', label: '7 days' },
+  { id: 'month', label: '30 days' },
+];
+/** How often an open board is fetched again. The server's lists are up to 30 seconds old. */
+const BOARD_REFRESH_MS = 30_000;
+
+type CreatedChallenge = Pick<ChallengeSummary, 'challengeId' | 'code' | 'gameId' | 'itemCount' | 'expiresAt'>;
 
 export default function CompeteScreen() {
   const router = useRouter();
@@ -96,13 +90,13 @@ export default function CompeteScreen() {
   const { user } = useAuth();
   const { playClick } = useSoundEffects();
   const { startQuiz, setCompetition } = useQuizStore();
-  const { questions: questionBank, ready: questionBankReady, error: questionBankError } = useQuestionBank();
 
   const [activeTab, setActiveTab] = useState<'leaderboard' | 'challenge'>(
     tab === 'challenge' ? 'challenge' : 'leaderboard',
   );
-  const [period, setPeriod] = useState<Period>('today');
-  const [scores, setScores] = useState<LeaderboardEntry[]>([]);
+  const [period, setPeriod] = useState<LeaderboardPeriod>('day');
+  const [boardGameId, setBoardGameId] = useState<BoardGameId>('trivia-sprint');
+  const [board, setBoard] = useState<LeaderboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
   const [leaderboardRetry, setLeaderboardRetry] = useState(0);
@@ -114,7 +108,7 @@ export default function CompeteScreen() {
   const [challengeErrorTarget, setChallengeErrorTarget] = useState<'create' | 'join' | null>(null);
   const [createdChallenge, setCreatedChallenge] = useState<CreatedChallenge | null>(null);
   const [selectedGameId, setSelectedGameId] = useState<ChallengeGameId>('trivia-sprint');
-  const [recentChallenges, setRecentChallenges] = useState<RecentFriendChallenge[]>([]);
+  const [recentChallenges, setRecentChallenges] = useState<ChallengeHistoryItem[]>([]);
   const [recentChallengesLoading, setRecentChallengesLoading] = useState(false);
   const [recentChallengesError, setRecentChallengesError] = useState<string | null>(null);
   const [recentChallengesRetry, setRecentChallengesRetry] = useState(0);
@@ -130,39 +124,15 @@ export default function CompeteScreen() {
     if (tab === 'leaderboard') setActiveTab('leaderboard');
   }, [tab]);
 
+  // A different game, period or account starts from an empty board; a refresh keeps the old one on screen.
   useEffect(() => {
+    setBoard(null);
     setLoading(true);
     setLeaderboardError(null);
-    const db = getFirebaseDb();
-    if (!db) {
-      setLeaderboardError('The leaderboard is not available right now.');
-      setLoading(false);
-      return;
-    }
-
-    const unsub = onSnapshot(
-      collection(db, 'leaderboard'),
-      snapshot => {
-        const list: LeaderboardEntry[] = [];
-        snapshot.docs.forEach(docSnap => {
-          list.push({ id: docSnap.id, ...(docSnap.data() as Omit<LeaderboardEntry, 'id'>) });
-        });
-        setScores(list);
-        setLoading(false);
-      },
-      error => {
-        console.warn('Leaderboard error:', error);
-        setLeaderboardError('Could not load leaderboard scores. Check your connection and try again.');
-        setLoading(false);
-      }
-    );
-
-    return () => unsub();
-  }, [leaderboardRetry]);
+  }, [boardGameId, period, user?.uid]);
 
   useEffect(() => {
-    const uid = user?.uid;
-    if (activeTab !== 'challenge' || !uid || user?.isAnonymous) {
+    if (activeTab !== 'challenge' || !user?.uid || user.isAnonymous) {
       setRecentChallenges([]);
       setRecentChallengesLoading(false);
       setRecentChallengesError(null);
@@ -172,8 +142,8 @@ export default function CompeteScreen() {
     let active = true;
     setRecentChallengesLoading(true);
     setRecentChallengesError(null);
-    getRecentFriendChallenges(uid).then(challenges => {
-      if (active) setRecentChallenges(challenges);
+    listChallenges().then(response => {
+      if (active) setRecentChallenges(response.items.filter(entry => (CHALLENGE_GAME_IDS as readonly string[]).includes(entry.gameId)));
     }).catch((error: unknown) => {
       console.warn('Could not load recent friend challenges:', error);
       if (active) {
@@ -188,20 +158,47 @@ export default function CompeteScreen() {
     return () => { active = false; };
   }, [activeTab, user?.uid, user?.isAnonymous, recentChallengesRetry]);
 
-  const periodStart = (() => {
-    const now = new Date();
-    if (period === 'today') return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    if (period === 'week') return now.getTime() - 7 * 24 * 60 * 60 * 1000;
-    if (period === 'month') return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-    return 0;
-  })();
+  // The tab stays mounted while a challenge is played, so reload on the way back.
+  useFocusEffect(useCallback(() => {
+    setRecentChallengesRetry(retry => retry + 1);
+  }, []));
 
-  const filteredScores = scores
-    .filter(entry => (entry.date || 0) >= periodStart)
-    .sort((a, b) => b.score - a.score || (b.correctAnswers ?? 0) - (a.correctAnswers ?? 0));
+  const [isFocused, setIsFocused] = useState(true);
+  useFocusEffect(useCallback(() => {
+    setIsFocused(true);
+    return () => setIsFocused(false);
+  }, []));
 
-  const topThree = filteredScores.slice(0, 3);
-  const restScores = filteredScores.slice(3, 25);
+  useEffect(() => {
+    if (activeTab !== 'leaderboard' || !isFocused || !user?.uid || user.isAnonymous) return undefined;
+    let active = true;
+    const load = () => {
+      getLeaderboard(boardGameId, period, 25).then(response => {
+        if (!active) return;
+        setBoard(response);
+        setLeaderboardError(null);
+        setLoading(false);
+      }).catch((error: unknown) => {
+        console.warn('Leaderboard error:', error);
+        if (!active) return;
+        setLeaderboardError(error instanceof Error ? error.message : 'Could not load leaderboard scores.');
+        setLoading(false);
+      });
+    };
+    load();
+    const interval = setInterval(load, BOARD_REFRESH_MS);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [activeTab, isFocused, boardGameId, period, user?.uid, user?.isAnonymous, leaderboardRetry]);
+
+  const entries = board?.entries ?? [];
+  const topThree = entries.slice(0, 3);
+  const restScores = entries.slice(3);
+  /** The player's own place, when it is below the places listed. */
+  const myPlaceBelow = board?.me && !entries.some(entry => entry.isMe) ? board.me : null;
+  const listed = myPlaceBelow ? [...restScores, myPlaceBelow] : restScores;
 
   const handleCreateChallenge = async () => {
     if (requiresAccount) {
@@ -213,8 +210,7 @@ export default function CompeteScreen() {
       setChallengeLoading(true);
       setChallengeError(null);
       setChallengeErrorTarget(null);
-      const itemIds = chooseChallengeItems(selectedGameId, questionBank);
-      const res = await createFriendChallenge(user.uid, selectedGameId, itemIds);
+      const res = await createChallenge(selectedGameId);
       setCreatedChallenge(res);
       setRecentChallengesRetry(retry => retry + 1);
     } catch (err: unknown) {
@@ -225,7 +221,7 @@ export default function CompeteScreen() {
     }
   };
 
-  const handleRematch = async (challenge: RecentFriendChallenge) => {
+  const handleRematch = async (challenge: ChallengeHistoryItem) => {
     if (requiresAccount) {
       openAccount();
       return;
@@ -235,8 +231,8 @@ export default function CompeteScreen() {
       setChallengeLoading(true);
       setChallengeError(null);
       setChallengeErrorTarget(null);
-      const rematch = await createFriendChallenge(user.uid, challenge.gameId, challenge.itemIds);
-      setSelectedGameId(challenge.gameId);
+      const rematch = await rematchChallenge(challenge.challengeId);
+      setSelectedGameId(rematch.gameId as ChallengeGameId);
       setCreatedChallenge(rematch);
       setRecentChallengesRetry(retry => retry + 1);
     } catch (error: unknown) {
@@ -247,9 +243,8 @@ export default function CompeteScreen() {
     }
   };
 
-  const handleShareChallenge = async (code: string) => {
+  const handleShareChallenge = async (code: string, title = selectedGame?.title ?? 'a game') => {
     try {
-      const title = selectedGame?.title ?? 'a game';
       await Share.share({
         message: `Join my ${title} friend challenge in THE UNPACKING: Play Along. Enter code ${code} to play the same prompts.`,
       });
@@ -262,29 +257,18 @@ export default function CompeteScreen() {
   };
 
   const playChallenge = (challenge: CreatedChallenge) => {
+    setChallengeError(null);
     if (challenge.gameId === 'trivia-sprint') {
-      const questionsById = new Map(questionBank.map(question => [question.id, question]));
-      const selectedQuestions = challenge.itemIds
-        .map(id => questionsById.get(id))
-        .filter((question): question is (typeof questionBank)[number] => Boolean(question));
-      if (selectedQuestions.length !== challenge.itemIds.length) {
-        setChallengeError('Some trivia prompts for this challenge are not available on this device.');
-        setChallengeErrorTarget('create');
-        return;
-      }
-      startQuiz(selectedQuestions);
+      // The quiz screen swaps these for the challenge's own questions when the round starts.
+      startQuiz(DEFAULT_TRIVIA_QUESTIONS.slice(0, challenge.itemCount), SERVER_TRIVIA_RUN);
       setCompetition({ challengeId: challenge.challengeId, shareCode: challenge.code });
       router.push('/quiz');
       return;
     }
 
     router.push({
-      pathname: '/games/[mode]',
-      params: {
-        mode: challenge.gameId,
-        challengeId: challenge.challengeId,
-        itemIds: challenge.itemIds.join(','),
-      },
+      pathname: `/games/${challenge.gameId as Exclude<ChallengeGameId, 'trivia-sprint'>}`,
+      params: { challengeId: challenge.challengeId },
     });
   };
 
@@ -299,29 +283,14 @@ export default function CompeteScreen() {
       setChallengeLoading(true);
       setChallengeError(null);
       setChallengeErrorTarget(null);
-      const code = joinCode.trim().toUpperCase();
-      const res = await joinFriendChallenge(user.uid, code);
-      if (res.gameId === 'trivia-sprint') {
-        const questionsById = new Map(questionBank.map(question => [question.id, question]));
-        const selectedQuestions = res.itemIds
-          .map(id => questionsById.get(id))
-          .filter((question): question is (typeof questionBank)[number] => Boolean(question));
-        if (selectedQuestions.length !== res.itemIds.length) {
-          throw new Error('Some trivia prompts for this challenge are not available on this device.');
-        }
-        startQuiz(selectedQuestions);
-        setCompetition({ challengeId: res.challengeId, shareCode: code });
-        router.push('/quiz');
-      } else {
-        router.push({
-          pathname: '/games/[mode]',
-          params: {
-            mode: res.gameId,
-            challengeId: res.challengeId,
-            itemIds: res.itemIds.join(','),
-          },
-        });
+      const res = await joinChallenge(joinCode);
+      setJoinCode('');
+      setRecentChallengesRetry(retry => retry + 1);
+      if (!(CHALLENGE_GAME_IDS as readonly string[]).includes(res.gameId)) {
+        throw new Error('This app can’t play that game’s challenges yet.');
       }
+      if (res.hasPlayed) throw new Error('You’ve already played this challenge. Your result is listed above.');
+      playChallenge(res);
     } catch (err: unknown) {
       setChallengeError(err instanceof Error ? err.message : 'Could not join challenge');
       setChallengeErrorTarget('join');
@@ -393,14 +362,6 @@ export default function CompeteScreen() {
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
       >
-        {activeTab === 'challenge' && questionBankError && (
-          <View accessibilityRole="alert" style={styles.questionBankNotice}>
-            <AlertCircle size={16} color={COLORS.blueDark} />
-            <Text style={styles.questionBankNoticeText}>
-              Online prompts are unavailable. Friend challenges can still use the built-in question pack.
-            </Text>
-          </View>
-        )}
         {activeTab === 'leaderboard' ? (
           <>
             <View style={styles.periodHeader}>
@@ -415,31 +376,68 @@ export default function CompeteScreen() {
                 </Text>
               </View>
             </View>
-            <View style={styles.periodRow}>
-              {(['today', 'week', 'month', 'all'] as const).map(p => (
-                <TouchableOpacity
-                  key={p}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: period === p }}
-                  accessibilityLabel={`Show ${p} leaderboard`}
-                  style={[styles.periodPill, period === p && styles.periodPillActive]}
-                  onPress={() => {
-                    playClick();
-                    setPeriod(p);
-                  }}
+            {requiresAccount ? null : (
+              <>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.challengeGamesScroll}
+                  contentContainerStyle={styles.challengeGamesRow}
                 >
-                  <Text numberOfLines={1} style={[styles.periodText, period === p && styles.periodTextActive]}>
-                    {p === 'today' ? 'Today' : p === 'week' ? 'Week' : p === 'month' ? 'Month' : isCompact ? 'All' : 'All-Time'}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+                  {BOARD_GAME_IDS.map(id => {
+                    const game = GAME_CATALOG.find(entry => entry.id === id);
+                    if (!game) return null;
+                    return (
+                      <TouchableOpacity
+                        key={id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Show the ${game.title} leaderboard`}
+                        accessibilityState={{ selected: boardGameId === id }}
+                        style={[styles.gameChoice, boardGameId === id && styles.gameChoiceSelected]}
+                        onPress={() => { playClick(); setBoardGameId(id); }}
+                      >
+                        <GameIcon id={id} size={36} />
+                        <Text style={[styles.gameChoiceText, boardGameId === id && styles.gameChoiceTextSelected]}>
+                          {game.title}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+                <View style={styles.periodRow}>
+                  {PERIODS.map(({ id, label }) => (
+                    <TouchableOpacity
+                      key={id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: period === id }}
+                      accessibilityLabel={`Show ${label} leaderboard`}
+                      style={[styles.periodPill, period === id && styles.periodPillActive]}
+                      onPress={() => {
+                        playClick();
+                        setPeriod(id);
+                      }}
+                    >
+                      <Text numberOfLines={1} style={[styles.periodText, period === id && styles.periodTextActive]}>{label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            )}
 
-            {loading ? (
+            {requiresAccount ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyEmoji}>🏆</Text>
+                <Text style={styles.emptyTitle}>Sign in to see the leaderboard</Text>
+                <Text style={styles.emptySubtitle}>Rankings are for players with an account, and only their rounds count.</Text>
+                <TouchableOpacity accessibilityRole="button" style={styles.playNowBtn} onPress={openAccount}>
+                  <Text style={styles.playNowBtnText}>Create account or sign in</Text>
+                </TouchableOpacity>
+              </View>
+            ) : loading ? (
               <View style={styles.listCard}>
                 <LeaderboardSkeleton rows={6} />
               </View>
-            ) : leaderboardError ? (
+            ) : leaderboardError && !board ? (
               <View accessibilityRole="alert" style={styles.emptyCard}>
                 <AlertCircle size={28} color={COLORS.red} />
                 <Text style={styles.emptyTitle}>Leaderboard unavailable</Text>
@@ -453,14 +451,14 @@ export default function CompeteScreen() {
                   <Text style={styles.playNowBtnText}>Try Again</Text>
                 </TouchableOpacity>
               </View>
-            ) : filteredScores.length === 0 ? (
+            ) : entries.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyEmoji}>🏆</Text>
                 <Text style={styles.emptyTitle}>Be the First on the Board</Text>
-                <Text style={styles.emptySubtitle}>Play a trivia round to claim the #1 spot!</Text>
+                <Text style={styles.emptySubtitle}>Play a round of this game to claim the #1 spot!</Text>
                 <TouchableOpacity
                   style={styles.playNowBtn}
-                  onPress={() => router.push('/(tabs)')}
+                  onPress={() => router.push('/(tabs)/games')}
                 >
                   <Text style={styles.playNowBtnText}>Play Now</Text>
                 </TouchableOpacity>
@@ -483,7 +481,7 @@ export default function CompeteScreen() {
                     <View style={[styles.podiumColumn, styles.podiumSecond]}>
                       <TrophyBadge rank={2} size={46} />
                       <Text style={[styles.podiumName, styles.podiumNameGap]} numberOfLines={1}>
-                        {topThree[1].name}
+                        {topThree[1].isMe ? 'You' : topThree[1].displayName}
                       </Text>
                       <Text style={styles.podiumScore}>{topThree[1].score.toLocaleString()} pts</Text>
                       <View style={[styles.podiumPedestal, { height: 70, backgroundColor: '#E6EAF2' }]}>
@@ -497,7 +495,7 @@ export default function CompeteScreen() {
                     <View style={[styles.podiumColumn, styles.podiumFirst]}>
                       <TrophyBadge rank={1} size={56} />
                       <Text style={[styles.podiumName, styles.podiumNameFirst, styles.podiumNameGap]} numberOfLines={1}>
-                        {topThree[0].name}
+                        {topThree[0].isMe ? 'You' : topThree[0].displayName}
                       </Text>
                       <Text style={[styles.podiumScore, { color: COLORS.primaryDark }]}>{topThree[0].score.toLocaleString()} pts</Text>
                       <View style={[styles.podiumPedestal, { height: 96, backgroundColor: COLORS.primary }]}>
@@ -511,7 +509,7 @@ export default function CompeteScreen() {
                     <View style={[styles.podiumColumn, styles.podiumThird]}>
                       <TrophyBadge rank={3} size={44} />
                       <Text style={[styles.podiumName, styles.podiumNameGap]} numberOfLines={1}>
-                        {topThree[2].name}
+                        {topThree[2].isMe ? 'You' : topThree[2].displayName}
                       </Text>
                       <Text style={styles.podiumScore}>{topThree[2].score.toLocaleString()} pts</Text>
                       <View style={[styles.podiumPedestal, { height: 52, backgroundColor: '#FCE3C9' }]}>
@@ -523,18 +521,18 @@ export default function CompeteScreen() {
                 </View>
 
                 {/* Remaining List */}
-                {restScores.length > 0 && (
+                {listed.length > 0 && (
                 <View style={styles.listCard}>
-                  {restScores.map((entry, idx) => (
-                    <View key={entry.id} style={[styles.listRow, idx === restScores.length - 1 && styles.listRowLast]}>
-                      <Text style={styles.rankIndex}>{idx + 4}</Text>
+                  {listed.map((entry, idx) => (
+                    <View key={entry.rank} style={[styles.listRow, idx === listed.length - 1 && styles.listRowLast]}>
+                      <Text style={styles.rankIndex}>{entry.rank}</Text>
                       <View style={styles.listAvatar}>
                         <Text style={{ fontSize: 18 }}>🇳🇬</Text>
                       </View>
                       <View style={styles.listNameBox}>
-                        <Text style={styles.listName} numberOfLines={1}>{entry.name}</Text>
+                        <Text style={styles.listName} numberOfLines={1}>{entry.isMe ? 'You' : entry.displayName}</Text>
                         <Text style={styles.listDate}>
-                          {new Date(entry.date).toLocaleDateString()}
+                          {new Date(entry.day).toLocaleDateString()}
                         </Text>
                       </View>
                       <Text style={styles.listScore}>{entry.score.toLocaleString()} pts</Text>
@@ -609,55 +607,57 @@ export default function CompeteScreen() {
                   </Text>
                 ) : (
                   recentChallenges.map(challenge => {
-                    const ownScore = challenge.scores.find(score => score.uid === user?.uid);
-                    const opponentScores = challenge.scores.filter(score => score.uid !== user?.uid);
-                    const topOpponent = opponentScores[0];
-                    const isExpired = challenge.expiresAt <= Date.now();
-                    const status = ownScore
-                      ? topOpponent ? 'Friend has played' : 'Waiting for a friend'
-                      : isExpired ? 'Expired · no score' : 'Ready when you are';
-                    const canPlayExistingChallenge = !ownScore && !isExpired;
-                    const challengeActionLabel = canPlayExistingChallenge ? 'Play challenge' : 'Rematch';
+                    const title = GAME_CATALOG.find(game => game.id === challenge.gameId)?.title ?? 'Friend challenge';
+                    const open = challenge.status === 'open';
+                    const canPlay = open && !challenge.mine;
+                    const waiting = open && Boolean(challenge.mine);
+                    const actionLabel = canPlay ? 'Play challenge' : waiting ? 'Share code' : 'Rematch';
+                    const winnerName = challenge.winner && !challenge.winner.isMe ? challenge.winner.displayName : null;
 
                     return (
                       <View key={challenge.challengeId} style={styles.recentChallengeRow}>
                         <View style={styles.recentChallengeCopy}>
-                          <Text style={styles.recentChallengeTitle}>
-                            {GAME_CATALOG.find(game => game.id === challenge.gameId)?.title ?? 'Friend challenge'}
-                          </Text>
+                          <Text style={styles.recentChallengeTitle}>{title}</Text>
                           <Text style={styles.recentChallengeMeta}>
-                            {new Date(challenge.createdAt).toLocaleDateString()} · {status}
+                            {new Date(challenge.createdAt).toLocaleDateString()} · {OUTCOME_LABELS[challenge.outcome]}
                           </Text>
-                          {ownScore && (
+                          {challenge.mine && (
                             <Text style={styles.recentChallengeScore}>
-                              You {ownScore.score.toLocaleString()} pts
-                              {topOpponent ? ` · ${topOpponent.name} ${topOpponent.score.toLocaleString()} pts` : ''}
+                              You {challenge.mine.score.toLocaleString()} pts
+                              {winnerName ? ` · Winner: ${winnerName}` : ''}
                             </Text>
                           )}
+                          {open && challenge.code ? <Text selectable style={styles.recentChallengeMeta}>Code {challenge.code}</Text> : null}
                         </View>
                         <TouchableOpacity
                           accessibilityRole="button"
-                          accessibilityLabel={`${challengeActionLabel} ${GAME_CATALOG.find(game => game.id === challenge.gameId)?.title ?? 'friend challenge'}`}
+                          accessibilityLabel={`${actionLabel} ${title}`}
                           style={[styles.rematchButton, challengeLoading && styles.disabledAction]}
                           onPress={() => {
-                            if (canPlayExistingChallenge) {
+                            if (canPlay) {
                               playChallenge({
                                 challengeId: challenge.challengeId,
-                                code: challenge.challengeId.toUpperCase(),
+                                code: challenge.code ?? '',
                                 gameId: challenge.gameId,
-                                itemIds: challenge.itemIds,
+                                itemCount: challenge.settings.itemsPerRound,
                                 expiresAt: challenge.expiresAt,
                               });
+                              return;
+                            }
+                            if (waiting) {
+                              void handleShareChallenge(challenge.code ?? '', title);
                               return;
                             }
                             void handleRematch(challenge);
                           }}
                           disabled={challengeLoading}
                         >
-                          {canPlayExistingChallenge
+                          {canPlay
                             ? <Play size={14} color={COLORS.white} fill={COLORS.white} />
-                            : <RotateCcw size={14} color={COLORS.white} />}
-                          <Text style={styles.rematchButtonText}>{challengeActionLabel}</Text>
+                            : waiting
+                              ? <Share2 size={14} color={COLORS.white} />
+                              : <RotateCcw size={14} color={COLORS.white} />}
+                          <Text style={styles.rematchButtonText}>{actionLabel}</Text>
                         </TouchableOpacity>
                       </View>
                     );
@@ -744,20 +744,15 @@ export default function CompeteScreen() {
                   <Text style={styles.selectedGameDesc}>{selectedGame?.description}</Text>
                   <TouchableOpacity
                     accessibilityRole="button"
-                    accessibilityState={{ disabled: challengeLoading || (selectedGameId === 'trivia-sprint' && !questionBankReady) }}
-                    style={[styles.createBtn, (challengeLoading || (selectedGameId === 'trivia-sprint' && !questionBankReady)) && styles.disabledAction]}
+                    accessibilityState={{ disabled: challengeLoading }}
+                    style={[styles.createBtn, (challengeLoading) && styles.disabledAction]}
                     onPress={handleCreateChallenge}
-                    disabled={challengeLoading || (selectedGameId === 'trivia-sprint' && !questionBankReady)}
+                    disabled={challengeLoading}
                   >
                     {challengeLoading ? (
                       <>
                         <ActivityIndicator size="small" color="#FFFFFF" />
                         <Text style={styles.createBtnText}>Creating challenge…</Text>
-                      </>
-                    ) : selectedGameId === 'trivia-sprint' && !questionBankReady ? (
-                      <>
-                        <ActivityIndicator size="small" color="#FFFFFF" />
-                        <Text style={styles.createBtnText}>Loading prompts…</Text>
                       </>
                     ) : (
                       <>
@@ -777,38 +772,38 @@ export default function CompeteScreen() {
                 <Text style={styles.cardTitle}>Join a Friend Challenge</Text>
               </View>
               <Text style={styles.cardDesc}>
-                Enter the 20-character code to play the same game and prompts as your friend.
+                Enter the 10-digit code to play the same game and prompts as your friend.
               </Text>
 
               <TextInput
                 accessibilityLabel="Friend challenge code"
-                accessibilityHint="Enter the 20-character code shared by your friend."
+                accessibilityHint="Enter the 10-digit code shared by your friend."
                 style={styles.input}
                 placeholder="Enter challenge code"
                 placeholderTextColor="#94A3B8"
                 value={joinCode}
                 onChangeText={value => {
-                  setJoinCode(value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20));
+                  setJoinCode(value.replace(/\D/g, '').slice(0, CODE_LENGTH));
                   setChallengeError(null);
                   setChallengeErrorTarget(null);
                 }}
-                autoCapitalize="characters"
+                keyboardType="number-pad"
                 autoCorrect={false}
-                maxLength={20}
+                maxLength={CODE_LENGTH + 4}
                 returnKeyType="go"
                 onSubmitEditing={handleJoinChallenge}
               />
               <View style={styles.codeInputMeta}>
-                <Text style={styles.codeInputHint}>Use the 20-character code from your friend.</Text>
-                <Text style={styles.codeInputCount}>{joinCode.length}/20</Text>
+                <Text style={styles.codeInputHint}>Use the 10-digit code from your friend.</Text>
+                <Text style={styles.codeInputCount}>{joinCode.length}/{CODE_LENGTH}</Text>
               </View>
 
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityState={{ disabled: challengeLoading || joinCode.length !== 20 }}
-                style={[styles.joinBtn, (joinCode.length !== 20 || challengeLoading) && styles.disabledAction]}
+                accessibilityState={{ disabled: challengeLoading || joinCode.length !== CODE_LENGTH }}
+                style={[styles.joinBtn, (joinCode.length !== CODE_LENGTH || challengeLoading) && styles.disabledAction]}
                 onPress={handleJoinChallenge}
-                disabled={challengeLoading || joinCode.length !== 20}
+                disabled={challengeLoading || joinCode.length !== CODE_LENGTH}
               >
                 {challengeLoading ? (
                   <View style={styles.joinLoading}>
@@ -1249,17 +1244,6 @@ const styles = StyleSheet.create({
   challengeContainer: {
     gap: SPACING.lg,
   },
-  questionBankNotice: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: SPACING.sm,
-    padding: SPACING.md,
-    backgroundColor: COLORS.blueLight,
-    borderWidth: 1,
-    borderColor: '#C9DCF8',
-    borderRadius: 14,
-  },
-  questionBankNoticeText: { flex: 1, color: COLORS.blueDark, fontSize: 11, lineHeight: 16 },
   recentChallengesCard: {
     gap: SPACING.sm,
     padding: SPACING.md,

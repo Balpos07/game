@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Platform,
   ScrollView,
   StyleSheet,
@@ -24,9 +23,10 @@ const POSTER_THEMES: Record<string, { bg: string; lip: string; pillBg: string }>
   'bible-a-z': { bg: '#176640', lip: '#0E432A', pillBg: 'rgba(255,255,255,0.18)' },
 };
 import { GAME_CATALOG, GAME_CATEGORIES, GAME_FORMATS, type GameCategory, type GameDifficulty } from '@/data/games';
-import { useQuestionBank } from '@/hooks/useQuestionBank';
+import { DEFAULT_TRIVIA_QUESTIONS } from '@/data/questions';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
 import { useQuizStore } from '@/store/useQuizStore';
+import { SERVER_TRIVIA_RUN } from '@/types/quiz';
 
 type DifficultyFilter = GameDifficulty | 'all';
 
@@ -52,7 +52,6 @@ export default function GamesScreen() {
   const { width } = useWindowDimensions();
   const isCompact = width < 420;
   const isWide = width >= LAYOUT.desktopBreakpoint;
-  const { questions, ready, error: questionError } = useQuestionBank();
   const { playClick } = useSoundEffects();
   const { startQuiz } = useQuizStore();
   const [category, setCategory] = useState<GameCategory | 'all'>('all');
@@ -92,11 +91,9 @@ export default function GamesScreen() {
   };
 
   const startTrivia = () => {
-    if (!ready) return;
-    const shuffledQuestions = [...questions].sort(() => Math.random() - 0.5).slice(0, 10);
-    if (shuffledQuestions.length === 0) return;
+    const shuffledQuestions = [...DEFAULT_TRIVIA_QUESTIONS].sort(() => Math.random() - 0.5).slice(0, 10);
     playClick();
-    startQuiz(shuffledQuestions);
+    startQuiz(shuffledQuestions, SERVER_TRIVIA_RUN);
     router.push('/quiz');
   };
 
@@ -120,25 +117,6 @@ export default function GamesScreen() {
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
       >
-        {!ready && !questionError && (
-          <View
-            accessibilityRole="progressbar"
-            accessibilityLabel="Loading the game question pack"
-            style={styles.questionLoading}
-          >
-            <ActivityIndicator size="small" color={COLORS.primaryDark} />
-            <Text style={styles.questionLoadingText}>Getting the game library ready…</Text>
-          </View>
-        )}
-        {questionError && (
-          <View accessibilityRole="alert" style={styles.questionWarning}>
-            <View style={styles.offlineMark}><Text style={styles.offlineMarkText}>✓</Text></View>
-            <View style={styles.warningCopy}>
-              <Text style={styles.warningTitle}>Ready to play offline</Text>
-              <Text style={styles.questionWarningText}>{questionError}</Text>
-            </View>
-          </View>
-        )}
         <View style={[styles.searchBox, searchFocused && styles.searchBoxFocused]}>
           <Search size={18} color={searchFocused ? COLORS.primaryDark : COLORS.gray} />
           <TextInput
@@ -236,7 +214,7 @@ export default function GamesScreen() {
           </View>
         )}
 
-        {!hasFilters && ready && (
+        {!hasFilters && (
           <View style={styles.featuredSection}>
             <Text style={styles.sectionTitle}>Featured games</Text>
             <ScrollView
@@ -326,7 +304,7 @@ export default function GamesScreen() {
         ) : (
           <View style={[styles.gamesGrid, isWide && styles.gamesGridWide]}>
             {games.map(game => {
-              const canPlay = game.available && ready;
+              const canPlay = game.available;
               const tone = getGameTone(game);
               return (
                 <View
@@ -437,14 +415,6 @@ const styles = StyleSheet.create({
   headerSubtitle: { marginTop: 2, fontSize: 13, color: COLORS.gray, fontWeight: '500' },
   countBadge: { backgroundColor: COLORS.primaryLight, borderWidth: 1, borderColor: COLORS.primaryBorder, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
   countBadgeText: { color: COLORS.primaryDark, fontSize: 11, fontWeight: '700' },
-  questionWarning: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: COLORS.greenLight, borderWidth: 1, borderColor: COLORS.greenBorder, borderRadius: 14, padding: 13 },
-  questionLoading: { minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.sm, backgroundColor: COLORS.surface, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border },
-  questionLoadingText: { color: COLORS.gray, fontSize: 12 },
-  offlineMark: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surface, borderRadius: 9 },
-  offlineMarkText: { color: COLORS.greenDark, fontSize: 15, fontWeight: '700' },
-  warningCopy: { flex: 1, gap: 2 },
-  warningTitle: { color: COLORS.greenDark, fontSize: 12, fontWeight: '700' },
-  questionWarningText: { color: '#3E5E4B', fontSize: 11, lineHeight: 16 },
   content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32, gap: 12, backgroundColor: COLORS.background, flexGrow: 1 },
   contentCompact: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24 },
   searchBox: {

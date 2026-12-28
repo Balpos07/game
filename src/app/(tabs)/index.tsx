@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   ScrollView,
   StyleSheet,
@@ -14,7 +13,6 @@ import { useRouter } from 'expo-router';
 import {
   ArrowUpRight,
   BookOpen,
-  CheckCircle2,
   ChevronRight,
   Clock3,
   Flame,
@@ -32,12 +30,13 @@ import { GameButton, GameIcon, getGameIconSpec, LeaderboardSkeleton, SunburstRay
 import { GAME_CATALOG, type GameDefinition } from '@/data/games';
 import { useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
-import { useQuestionBank } from '@/hooks/useQuestionBank';
+import { DEFAULT_TRIVIA_QUESTIONS } from '@/data/questions';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
 import { XP_PER_LEVEL } from '@/lib/playerProgress';
 import { getLeaderboard } from '@/lib/api';
 import { storage } from '@/lib/storage';
 import { useQuizStore } from '@/store/useQuizStore';
+import { SERVER_TRIVIA_RUN } from '@/types/quiz';
 
 type LeaderboardPreview = { id: string; name: string; score: number };
 const FIRST_PLAY_GUIDE_KEY = 'play-along-first-play-guide-dismissed';
@@ -70,7 +69,6 @@ export default function PlayScreen() {
   const isCompact = width < 420;
   const { user, loading: authLoading } = useAuth();
   const { progress } = usePlayerProgress(user?.uid ?? null, authLoading);
-  const { questions, ready: questionBankReady, error: questionBankError } = useQuestionBank();
   const { startQuiz } = useQuizStore();
   const { playClick } = useSoundEffects();
   const [leaders, setLeaders] = useState<LeaderboardPreview[]>([]);
@@ -138,11 +136,10 @@ export default function PlayScreen() {
   const playGame = (gameId: string) => {
     playClick();
     if (gameId === 'trivia-sprint') {
-      if (!questionBankReady || questions.length === 0) return;
-      const selected = [...questions]
+      const selected = [...DEFAULT_TRIVIA_QUESTIONS]
         .sort(() => Math.random() - 0.5)
-        .slice(0, Math.min(10, questions.length));
-      startQuiz(selected);
+        .slice(0, 10);
+      startQuiz(selected, SERVER_TRIVIA_RUN);
       router.push('/quiz');
       return;
     }
@@ -204,17 +201,6 @@ export default function PlayScreen() {
             </TouchableOpacity>
           </View>
         </View>
-        {questionBankError && (
-          <View accessibilityRole="alert" style={styles.questionWarning}>
-            <View style={styles.warningIcon}>
-              <CheckCircle2 size={17} color={COLORS.greenDark} />
-            </View>
-            <View style={styles.warningCopy}>
-              <Text style={styles.warningTitle}>Your game is ready offline</Text>
-              <Text style={styles.questionWarningText}>{questionBankError}</Text>
-            </View>
-          </View>
-        )}
 
         <FadeInView>
           <View style={styles.heroStack}>
@@ -486,11 +472,6 @@ const styles = StyleSheet.create({
   streakText: { color: '#8A4D12', fontSize: 12, fontWeight: '700' },
   accountButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 20, ...SHADOWS.sm },
   accountAvatar: { fontSize: 20 },
-  questionWarning: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: COLORS.greenLight, borderWidth: 1, borderColor: COLORS.greenBorder, borderRadius: 16, padding: 13 },
-  warningIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surface, borderRadius: 10 },
-  warningCopy: { flex: 1, gap: 2 },
-  warningTitle: { color: COLORS.greenDark, fontSize: 12, fontWeight: '700' },
-  questionWarningText: { color: '#3E5E4B', fontSize: 11, lineHeight: 16 },
   heroStack: { position: 'relative', paddingBottom: 6 },
   heroCardBack: {
     position: 'absolute',

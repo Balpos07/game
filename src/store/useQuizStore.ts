@@ -6,6 +6,7 @@ const getBasePoints = (difficulty: DifficultyLevel): number => {
     case 'easy': return 100;
     case 'medium': return 200;
     case 'hard': return 300;
+    case 'expert': return 400;
     default: return 100;
   }
 };
@@ -35,6 +36,37 @@ export const useQuizStore = create<QuizState>((set) => ({
     run,
     answers: [],
     lifelines: { fiftyFiftyUsed: false, addTimeUsed: false },
+  }),
+
+  loadServerRound: (questions) => set({
+    questions,
+    currentQuestionIndex: 0,
+    score: 0,
+    correctAnswersCount: 0,
+    currentStreak: 0,
+    bestStreak: 0,
+    status: 'playing',
+    answers: [],
+    lifelines: { fiftyFiftyUsed: false, addTimeUsed: false },
+  }),
+
+  applyServerResult: (result) => set((state) => {
+    const graded = new Map(result.items.map(item => [item.itemId, item]));
+    return {
+      questions: state.questions.map(question => {
+        const item = graded.get(question.id);
+        return item
+          ? { ...question, correct_option_index: item.correctChoiceIndex, explanation: item.explanation ?? '' }
+          : question;
+      }),
+      answers: state.answers.map(answer => {
+        const item = graded.get(answer.questionId);
+        return item ? { ...answer, isCorrect: item.correct, pointsEarned: item.points.total } : answer;
+      }),
+      score: result.score,
+      correctAnswersCount: result.correctAnswers,
+      bestStreak: result.bestStreak,
+    };
   }),
 
   setCompetition: (competition) => set({ competition }),

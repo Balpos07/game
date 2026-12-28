@@ -45,12 +45,21 @@ import { useTimer } from '@/hooks/useTimer';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
 import { useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
-import { useQuestionBank } from '@/hooks/useQuestionBank';
-import { getQuestionCategoryLabel } from '@/types/quiz';
+import { DEFAULT_TRIVIA_QUESTIONS } from '@/data/questions';
 import {
+  getQuestionCategoryLabel,
+  SERVER_TRIVIA_RUN,
+  type Question,
+  type QuestionCategory,
+  type QuizAnswer,
+} from '@/types/quiz';
+import {
+  ApiError,
   ensureGuestSession,
+  requestFiftyFifty,
   startSession,
   submitSession,
+  type ServedItem,
   type SessionAnswer,
 } from '@/lib/api';
 import {
@@ -71,7 +80,26 @@ const DIFFICULTY_CONFIG = {
   easy: { color: '#34A853', bg: '#E6F4EA', label: 'EASY' },
   medium: { color: '#FA7B17', bg: '#FFF3E0', label: 'MEDIUM' },
   hard: { color: '#EA4335', bg: '#FEECEB', label: 'HARD' },
+  expert: { color: '#7B1FA2', bg: '#F3E5F5', label: 'EXPERT' },
 };
+
+/** How long the player waits for 50/50 before the clock starts again. */
+const FIFTY_FIFTY_TIMEOUT_MS = 10_000;
+
+/** A question from the server. It has no answer yet: that comes with the results. */
+function toQuestion(item: ServedItem): Question {
+  return {
+    id: item.id,
+    category: (item.category ?? 'technology') as QuestionCategory,
+    difficulty: item.difficulty,
+    question_text: item.prompt,
+    code_snippet: item.codeSnippet,
+    hint_emoji: item.hintEmoji,
+    options: item.options ?? [],
+    explanation: '',
+    time_limit_seconds: item.timeLimitSec,
+  };
+}
 
 export default function QuizScreen() {
   const router = useRouter();
@@ -79,7 +107,6 @@ export default function QuizScreen() {
   const isCompact = width < 420;
   const { user, loading: authLoading } = useAuth();
   const { progress, setProgress } = usePlayerProgress(user?.uid ?? null, authLoading);
-  const { questions: questionBank } = useQuestionBank();
   const { playClick, playCorrect, playWrong, playStreak, playTick, playFinished } = useSoundEffects();
 
   const {
@@ -99,8 +126,15 @@ export default function QuizScreen() {
     activateFiftyFifty,
     activateAddTime,
     startQuiz,
+    loadServerRound,
+    applyServerResult,
     resetQuiz,
   } = useQuizStore();
+
+  // Standard rounds are played on the server: it picks the questions, runs 50/50 and grades
+  // at the end, so nothing is marked right or wrong until the results. Daily, event, story,
+  // and practice rounds still run on the phone with their own answers.
+  const isServerRound = run?.type === 'standard';
 
   const currentQuestion = questions[currentQuestionIndex];
   const totalQuestions = questions.length;
@@ -125,24 +159,53 @@ export default function QuizScreen() {
   const [paused, setPaused] = useState<boolean>(false);
   const [exitConfirmVisible, setExitConfirmVisible] = useState<boolean>(false);
   const [shakeTrigger, setShakeTrigger] = useState<number>(0);
-  const [activeSessionMode, setActiveSessionMode] = useState<'ranked' | 'practice'>('ranked');
+  const [startingRound, setStartingRound] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+  const [serverResultReady, setServerResultReady] = useState(false);
+  const [savedMessage, setSavedMessage] = useState('Score saved to leaderboard!');
+  const [canRetrySubmit, setCanRetrySubmit] = useState(false);
+  const [fiftyFiftyLoading, setFiftyFiftyLoading] = useState(false);
+  const [lifelineError, setLifelineError] = useState<string | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
   const resultsProcessed = useRef(false);
+  /** Goes up when a round is started or left, so a late reply for an old round is ignored. */
+  const roundAttemptRef = useRef(0);
+  /** Seconds the +15s lifeline added to this question. */
+  const addedSecondsRef = useRef(0);
+  /** True while a dialog has the clock stopped. */
+  const clockHeldRef = useRef(false);
 
-  const beginQuizBackendSession = async (mode: 'ranked' | 'practice' = 'ranked') => {
-    setActiveSessionMode(mode);
+  useEffect(() => {
+    clockHeldRef.current = paused || exitConfirmVisible;
+  }, [paused, exitConfirmVisible]);
+
+  useEffect(() => () => {
+    roundAttemptRef.current += 1;
+  }, []);
+
+  /** Gets a round from the server and starts the clock once its questions are in. */
+  const startServerRound = async () => {
+    roundAttemptRef.current += 1;
+    const attempt = roundAttemptRef.current;
+    activeSessionIdRef.current = null;
+    setHasStartedRound(false);
+    setServerResultReady(false);
+    setStartError(null);
+    setStartingRound(true);
     try {
-      if (!user) {
-        await ensureGuestSession();
-      }
-      const started = await startSession('trivia-sprint', {
-        mode,
-        challengeId: competition?.challengeId,
-      });
+      if (!user) await ensureGuestSession();
+      const challengeId = useQuizStore.getState().competition?.challengeId;
+      const started = await startSession('trivia-sprint', { mode: 'ranked', challengeId });
+      if (attempt !== roundAttemptRef.current) return;
       activeSessionIdRef.current = started.sessionId;
+      loadServerRound(started.items.map(toQuestion));
+      setHasStartedRound(true);
     } catch (error) {
-      activeSessionIdRef.current = null;
-      console.warn('Could not start backend quiz session (continuing offline):', error);
+      if (attempt !== roundAttemptRef.current) return;
+      console.warn('Could not start a trivia round:', error);
+      setStartError(error instanceof Error ? error.message : 'The round could not be started.');
+    } finally {
+      if (attempt === roundAttemptRef.current) setStartingRound(false);
     }
   };
   const missedQuestionIds = useMemo(
@@ -183,6 +246,8 @@ export default function QuizScreen() {
       setSelectedOption(null);
       setEliminatedOptions([]);
       setEarnedPointsDisplay(null);
+      setLifelineError(null);
+      addedSecondsRef.current = 0;
       resetTimer(currentQuestion.time_limit_seconds || 15);
       if (hasStartedRound && !paused) {
         startTimer();
@@ -192,10 +257,17 @@ export default function QuizScreen() {
 
   // Handle Answer Selection
   const handleSelectOption = (index: number) => {
-    if (isAnswered || !currentQuestion) return;
+    if (isAnswered || fiftyFiftyLoading || !currentQuestion) return;
     stopTimer();
     setIsAnswered(true);
     setSelectedOption(index);
+
+    if (isServerRound) {
+      playClick();
+      // Time added by +15s is not time saved: count what the player really used.
+      submitAnswer(currentQuestion.id, index, Math.max(0, timeLeft - addedSecondsRef.current), questionTimeLimit);
+      return;
+    }
 
     const isCorrect = index === currentQuestion.correct_option_index;
     if (isCorrect) {
@@ -223,9 +295,49 @@ export default function QuizScreen() {
   }, [isAnswered, answers, currentQuestion]);
 
   // Handle Fifty-Fifty Lifeline
+  const handleServerFiftyFifty = async (itemId: string) => {
+    const sessionId = activeSessionIdRef.current;
+    if (!sessionId) return;
+    const attempt = roundAttemptRef.current;
+    setLifelineError(null);
+    setFiftyFiftyLoading(true);
+    stopTimer(); // the wait for the server isn't the player's time
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const { removedChoiceIndexes } = await Promise.race([
+        requestFiftyFifty(sessionId, itemId),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('timeout')), FIFTY_FIFTY_TIMEOUT_MS);
+        }),
+      ]);
+      if (attempt !== roundAttemptRef.current) return;
+      activateFiftyFifty();
+      setEliminatedOptions(removedChoiceIndexes);
+    } catch (error) {
+      if (attempt !== roundAttemptRef.current) return;
+      if (error instanceof ApiError && error.code === 'LIFELINE_USED') {
+        activateFiftyFifty();
+        setLifelineError('50:50 was already used in this round.');
+      } else {
+        // Safe to try again: the server repeats the same two options for this question.
+        setLifelineError('50:50 didn’t go through. Tap it to try again.');
+      }
+    } finally {
+      if (timeout) clearTimeout(timeout);
+      if (attempt === roundAttemptRef.current) {
+        setFiftyFiftyLoading(false);
+        if (!clockHeldRef.current) startTimer();
+      }
+    }
+  };
+
   const handleFiftyFifty = () => {
-    if (lifelines.fiftyFiftyUsed || isAnswered || !currentQuestion) return;
+    if (lifelines.fiftyFiftyUsed || fiftyFiftyLoading || isAnswered || !currentQuestion) return;
     playClick();
+    if (isServerRound) {
+      void handleServerFiftyFifty(currentQuestion.id);
+      return;
+    }
     activateFiftyFifty();
 
     const correctIndex = currentQuestion.correct_option_index;
@@ -240,9 +352,10 @@ export default function QuizScreen() {
 
   // Handle Add Time Lifeline
   const handleAddTime = () => {
-    if (lifelines.addTimeUsed || isAnswered || !currentQuestion) return;
+    if (lifelines.addTimeUsed || fiftyFiftyLoading || isAnswered || !currentQuestion) return;
     playClick();
     activateAddTime();
+    addedSecondsRef.current += 15;
     addTime(15);
   };
 
@@ -252,90 +365,142 @@ export default function QuizScreen() {
     nextQuestion();
   };
 
-  // When Quiz Finishes: calculate rewards & submit scores
-  useEffect(() => {
-    if (status === 'finished' && !resultsProcessed.current) {
-      resultsProcessed.current = true;
-      playFinished();
+  /** Missions, achievements and history, which only the phone keeps. */
+  const buildRoundRewards = (
+    current: PlayerProgress,
+    round: { answers: QuizAnswer[]; questions: Question[]; correctAnswers: number; bestStreak: number },
+  ) => {
+    const now = new Date();
+    return calculateRoundRewards(current, {
+      type: run?.type || 'standard',
+      id: run?.id || competition?.challengeId || 'quiz-round',
+      weekKey: getWeekKey(now),
+      today: getLocalDateKey(now),
+      previousDay: getPreviousLocalDateKey(now),
+      correctAnswers: round.correctAnswers,
+      totalQuestions: round.questions.length,
+      bestQuestionStreak: round.bestStreak,
+      answers: round.answers.map(a => ({ questionId: a.questionId, isCorrect: a.isCorrect })),
+      questions: round.questions.map(q => ({ id: q.id, category: q.category })),
+    });
+  };
 
-      const now = new Date();
-      const today = getLocalDateKey(now);
-      const previousDay = getPreviousLocalDateKey(now);
-      const weekKey = getWeekKey(now);
+  const roundCategory = (roundQuestions: Question[]) => {
+    const categories = [...new Set(roundQuestions.map(question => question.category))];
+    return categories.length === 1 ? categories[0] : 'mixed';
+  };
 
-      const roundRewards = calculateRoundRewards(progress, {
-        type: run?.type || 'standard',
-        id: run?.id || competition?.challengeId || 'quiz-round',
-        weekKey,
-        today,
-        previousDay,
-        correctAnswers: correctAnswersCount,
-        totalQuestions,
-        bestQuestionStreak: bestStreak,
-        answers: answers.map(a => ({ questionId: a.questionId, isCorrect: a.isCorrect })),
-        questions: questions.map(q => ({ id: q.id, category: q.category })),
-      });
-
-      const previousLevel = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
-      const updatedLevel = Math.floor(roundRewards.progress.xp / XP_PER_LEVEL) + 1;
-      setLeveledUp(updatedLevel > previousLevel);
-      setNewLevel(updatedLevel);
-      setEarnedXp(roundRewards.xpEarned);
-      const categories = [...new Set(questions.map(question => question.category))];
-      setProgress(recordGameResult(roundRewards.progress, {
-        gameId: 'trivia-sprint',
-        title: 'Trivia Sprint',
-        category: categories.length === 1 ? categories[0] : 'mixed',
-        score,
-        correctAnswers: correctAnswersCount,
-        totalQuestions,
-        xpEarned: roundRewards.xpEarned,
-        challengeId: competition?.challengeId,
-        missedQuestionIds,
-      }));
-
-      // Submit round through POST /sessions/:sessionId/submit
-      const sessionId = activeSessionIdRef.current;
+  /** Sends the answers for grading and shows what the server says. */
+  const submitServerRound = async () => {
+    const sessionId = activeSessionIdRef.current;
+    if (!sessionId) return;
+    const attempt = roundAttemptRef.current;
+    setSubmittingScore(true);
+    setScoreSubmissionError(null);
+    setCanRetrySubmit(false);
+    try {
       const sessionAnswers: SessionAnswer[] = answers.map(a => ({
         itemId: a.questionId,
         timeMs: Math.max(0, Math.round(a.responseTimeMs)),
         ...(a.selectedOptionIndex >= 0 ? { choiceIndex: a.selectedOptionIndex } : {}),
       }));
+      const result = await submitSession(sessionId, sessionAnswers);
+      if (attempt !== roundAttemptRef.current) return;
+      activeSessionIdRef.current = null;
+      applyServerResult(result);
+      const graded = useQuizStore.getState();
 
-      if (!sessionId) {
-        setSubmittingScore(false);
-        setScoreSubmitted(false);
-        setScoreSubmissionError('Saved on this device — backend session unavailable for this round.');
-        return;
-      }
+      // The Profile page reviews misses from the question pack on the phone, which has its own ids.
+      const packIdByText = new Map(DEFAULT_TRIVIA_QUESTIONS.map(question => [question.question_text, question.id]));
+      const missedPackIds = graded.answers.filter(answer => !answer.isCorrect).flatMap(answer => {
+        const text = graded.questions.find(question => question.id === answer.questionId)?.question_text;
+        const packId = text === undefined ? undefined : packIdByText.get(text);
+        return packId ? [packId] : [];
+      });
 
-      setSubmittingScore(true);
-      submitSession(sessionId, sessionAnswers)
-        .then(result => {
-          activeSessionIdRef.current = null;
-          setScoreSubmitted(true);
-          setScoreSubmissionError(null);
-          setEarnedXp(result.progress.xpEarned);
-          setLeveledUp(result.progress.leveledUp);
-          setNewLevel(result.progress.level);
-          setProgress(current => ({
-            ...current,
-            xp: Math.max(current.xp, result.progress.xp),
-            currentDailyStreak: result.progress.currentStreak,
-            bestDailyStreak: Math.max(current.bestDailyStreak, result.progress.longestStreak),
-          }));
-        })
-        .catch((err) => {
-          console.warn('Failed to submit quiz session:', err);
-          setScoreSubmitted(false);
-          setScoreSubmissionError(
-            err instanceof Error ? err.message : 'Score could not be submitted to the backend.',
-          );
-        })
-        .finally(() => {
-          setSubmittingScore(false);
+      setProgress(current => {
+        const rewards = buildRoundRewards(current, {
+          answers: graded.answers,
+          questions: graded.questions,
+          correctAnswers: result.correctAnswers,
+          bestStreak: result.bestStreak,
         });
+        const recorded = recordGameResult(rewards.progress, {
+          gameId: 'trivia-sprint',
+          title: 'Trivia Sprint',
+          category: roundCategory(graded.questions),
+          score: result.score,
+          correctAnswers: result.correctAnswers,
+          totalQuestions: result.totalItems,
+          xpEarned: result.progress.xpEarned,
+          missedQuestionIds: missedPackIds,
+          challengeId: competition?.challengeId,
+        });
+        return {
+          ...recorded,
+          xp: Math.max(recorded.xp, result.progress.xp),
+          currentDailyStreak: result.progress.currentStreak,
+          bestDailyStreak: Math.max(recorded.bestDailyStreak, result.progress.longestStreak),
+        };
+      });
+      setEarnedXp(result.progress.xpEarned);
+      setLeveledUp(result.progress.leveledUp);
+      setNewLevel(result.progress.level);
+      setSavedMessage(result.leaderboard.eligible
+        ? 'Score saved to leaderboard!'
+        : result.leaderboard.reason === 'guest'
+          ? 'Progress saved. Sign in to appear on the leaderboard.'
+          : 'Progress saved.');
+      setScoreSubmitted(true);
+      setServerResultReady(true);
+      playFinished();
+    } catch (error) {
+      if (attempt !== roundAttemptRef.current) return;
+      console.warn('Failed to submit quiz session:', error);
+      const alreadySaved = error instanceof ApiError && error.code === 'ALREADY_SUBMITTED';
+      setScoreSubmissionError(alreadySaved
+        ? 'Your round was saved, but its results didn’t reach this device.'
+        : error instanceof Error ? error.message : 'Your answers could not be sent.');
+      // Only worth repeating when the request may simply not have got through.
+      setCanRetrySubmit(!(error instanceof ApiError) || error.status === 0 || error.status >= 500);
+    } finally {
+      if (attempt === roundAttemptRef.current) setSubmittingScore(false);
     }
+  };
+
+  // When the round finishes: send it for grading, or work out the rewards on the phone
+  useEffect(() => {
+    if (status !== 'finished' || resultsProcessed.current) return;
+    resultsProcessed.current = true;
+    if (isServerRound) {
+      void submitServerRound();
+      return;
+    }
+    playFinished();
+
+    const roundRewards = buildRoundRewards(progress, {
+      answers,
+      questions,
+      correctAnswers: correctAnswersCount,
+      bestStreak,
+    });
+    const previousLevel = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
+    const updatedLevel = Math.floor(roundRewards.progress.xp / XP_PER_LEVEL) + 1;
+    setLeveledUp(updatedLevel > previousLevel);
+    setNewLevel(updatedLevel);
+    setEarnedXp(roundRewards.xpEarned);
+    setProgress(recordGameResult(roundRewards.progress, {
+      gameId: 'trivia-sprint',
+      title: 'Trivia Sprint',
+      category: roundCategory(questions),
+      score,
+      correctAnswers: correctAnswersCount,
+      totalQuestions,
+      xpEarned: roundRewards.xpEarned,
+      challengeId: competition?.challengeId,
+      missedQuestionIds,
+    }));
+    setScoreSubmissionError('Saved on this device only.');
   }, [status]);
 
   const handlePracticeMissedQuestions = () => {
@@ -348,7 +513,6 @@ export default function QuizScreen() {
     setHasStartedRound(true);
     playClick();
     startQuiz(missedQuestions);
-    void beginQuizBackendSession('practice');
   };
 
   // Restart quiz
@@ -361,12 +525,11 @@ export default function QuizScreen() {
     setLeveledUp(false);
     setNewLevel(undefined);
     setPaused(false);
-    setHasStartedRound(true);
     playClick();
 
-    const shuffled = [...questionBank].sort(() => 0.5 - Math.random()).slice(0, 10);
-    startQuiz(shuffled);
-    void beginQuizBackendSession('ranked');
+    const shuffled = [...DEFAULT_TRIVIA_QUESTIONS].sort(() => 0.5 - Math.random()).slice(0, 10);
+    startQuiz(shuffled, SERVER_TRIVIA_RUN);
+    void startServerRound();
   };
 
   // Pause & Exit with styled in-game modal
@@ -380,7 +543,7 @@ export default function QuizScreen() {
   const handleResumeQuiz = () => {
     void playClick();
     setPaused(false);
-    if (!isAnswered && hasStartedRound) {
+    if (!isAnswered && !fiftyFiftyLoading && hasStartedRound) {
       startTimer();
     }
   };
@@ -441,6 +604,35 @@ export default function QuizScreen() {
   // ═════════════════════════════════════════════════════════════════════════
   // RESULTS / GAME OVER SCREEN
   // ═════════════════════════════════════════════════════════════════════════
+  if (status === 'finished' && isServerRound && !serverResultReady) {
+    return (
+      <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.centerContainer}>
+        {scoreSubmissionError ? (
+          <>
+            <Text style={styles.emptyRoundTitle}>No results to show</Text>
+            <Text accessibilityRole="alert" style={styles.emptyRoundMessage}>{scoreSubmissionError}</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.returnToGamesButton}
+              onPress={canRetrySubmit ? () => void submitServerRound() : handlePlayAgain}
+            >
+              <Text style={styles.returnToGamesText}>{canRetrySubmit ? 'Send Again' : 'Play Again'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" style={styles.homeBtn} onPress={confirmExitQuiz}>
+              <Home size={18} color={COLORS.gray} />
+              <Text style={styles.homeBtnText}>Back to Home</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <>
+            <ActivityIndicator size="large" color={COLORS.primary} />
+            <Text style={styles.loadingText}>Marking your answers…</Text>
+          </>
+        )}
+      </SafeAreaView>
+    );
+  }
+
   if (status === 'finished') {
     const accuracy = totalQuestions > 0 ? Math.round((correctAnswersCount / totalQuestions) * 100) : 0;
     const isWin = accuracy >= 70;
@@ -483,7 +675,7 @@ export default function QuizScreen() {
             </View>
           </View>
 
-          {missedQuestionIds.length > 0 && (
+          {answers.length > 0 && (
             <View style={styles.missedReviewSection}>
               <TouchableOpacity
                 accessibilityRole="button"
@@ -492,7 +684,7 @@ export default function QuizScreen() {
                 onPress={() => setMissedReviewExpanded(expanded => !expanded)}
               >
                 <Text style={styles.missedReviewTitle}>
-                  Review missed questions ({missedQuestionIds.length})
+                  Review all questions ({correctAnswersCount} right, {totalQuestions - correctAnswersCount} missed)
                 </Text>
                 <ChevronRight
                   size={18}
@@ -503,21 +695,32 @@ export default function QuizScreen() {
               {missedReviewExpanded && (
                 <View style={styles.missedReviewBody}>
                   <View style={styles.missedQuestionList}>
-                    {missedQuestions.map((question, index) => {
+                    {questions.map((question, index) => {
                       const answer = answers.find(item => item.questionId === question.id);
+                      const gotIt = Boolean(answer?.isCorrect);
                       const selectedAnswer = answer && answer.selectedOptionIndex >= 0
                         ? question.options[answer.selectedOptionIndex]
                         : null;
                       return (
                         <View key={question.id} style={styles.missedQuestionCard}>
-                          <Text style={styles.missedQuestionNumber}>QUESTION {index + 1}</Text>
+                          <View style={styles.reviewHeadingRow}>
+                            <Text style={styles.missedQuestionNumber}>QUESTION {index + 1}</Text>
+                            <View style={styles.reviewMark}>
+                              {gotIt ? <CheckCircle2 size={14} color="#34A853" /> : <XCircle size={14} color="#EA4335" />}
+                              <Text style={[styles.reviewMarkText, gotIt ? styles.reviewMarkRight : styles.reviewMarkMissed]}>
+                                {gotIt ? 'Got it' : 'Missed'}
+                              </Text>
+                            </View>
+                          </View>
                           <Text style={styles.missedQuestionText}>{question.question_text}</Text>
-                          <Text style={styles.missedSelectedAnswer}>
+                          <Text style={[styles.missedSelectedAnswer, gotIt && styles.reviewAnswerRight]}>
                             Your answer: {selectedAnswer ?? 'No answer'}
                           </Text>
-                          <Text style={styles.missedCorrectAnswer}>
-                            Correct answer: {question.options[question.correct_option_index]}
-                          </Text>
+                          {!gotIt && (
+                            <Text style={styles.missedCorrectAnswer}>
+                              Correct answer: {question.options[question.correct_option_index ?? -1]}
+                            </Text>
+                          )}
                           {question.explanation ? (
                             <Text style={styles.missedExplanation}>{question.explanation}</Text>
                           ) : null}
@@ -525,16 +728,18 @@ export default function QuizScreen() {
                       );
                     })}
                   </View>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    style={styles.practiceMissedButton}
-                    onPress={handlePracticeMissedQuestions}
-                  >
-                    <RotateCcw size={16} color={COLORS.white} />
-                    <Text style={styles.practiceMissedText}>
-                      Practice missed questions
-                    </Text>
-                  </TouchableOpacity>
+                  {missedQuestions.length > 0 && (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      style={styles.practiceMissedButton}
+                      onPress={handlePracticeMissedQuestions}
+                    >
+                      <RotateCcw size={16} color={COLORS.white} />
+                      <Text style={styles.practiceMissedText}>
+                        Practice missed questions
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               )}
             </View>
@@ -551,7 +756,7 @@ export default function QuizScreen() {
               <View style={styles.cloudRow}>
                 <CheckCircle2 size={16} color="#34A853" />
                 <Text style={[styles.cloudStatusText, { color: '#34A853' }]}>
-                  Score saved to leaderboard!
+                  {savedMessage}
                 </Text>
               </View>
             ) : scoreSubmissionError ? (
@@ -638,6 +843,33 @@ export default function QuizScreen() {
   const progressRatio = totalQuestions > 0 ? (currentQuestionIndex + 1) / totalQuestions : 0;
   const isTimeUrgent = timeLeft <= 5;
 
+  // Waiting for the server's questions, or it couldn't be reached
+  if (startingRound || startError) {
+    return (
+      <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.centerContainer}>
+        {startingRound ? (
+          <>
+            <ActivityIndicator size="large" color={COLORS.primary} />
+            <Text style={styles.loadingText}>Starting your round…</Text>
+            <Text style={styles.emptyRoundMessage}>The first round of the day can take up to a minute.</Text>
+          </>
+        ) : (
+          <>
+            <Text style={styles.emptyRoundTitle}>Couldn’t start the round</Text>
+            <Text accessibilityRole="alert" style={styles.emptyRoundMessage}>{startError}</Text>
+            <TouchableOpacity accessibilityRole="button" style={styles.returnToGamesButton} onPress={() => void startServerRound()}>
+              <Text style={styles.returnToGamesText}>Try Again</Text>
+            </TouchableOpacity>
+          </>
+        )}
+        <TouchableOpacity accessibilityRole="button" style={styles.homeBtn} onPress={confirmExitQuiz}>
+          <Home size={18} color={COLORS.gray} />
+          <Text style={styles.homeBtnText}>Back to Home</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
+
   // Pre-game Briefing Card (no clock surprise!)
   if (status === 'playing' && !hasStartedRound && currentQuestion) {
     return (
@@ -646,15 +878,20 @@ export default function QuizScreen() {
           <GameBriefingCard
             gameId="trivia-sprint"
             title={competition ? 'Friend Challenge' : 'Trivia Sprint'}
-            subtitle="Beat the clock, build your streak multiplier, and use your 50:50 or +15s lifelines wisely."
+            subtitle={isServerRound
+              ? 'Beat the clock, build your streak multiplier, and use your 50:50 or +15s lifelines wisely. Your answers are marked at the end.'
+              : 'Beat the clock, build your streak multiplier, and use your 50:50 or +15s lifelines wisely.'}
             questionCount={totalQuestions}
             secondsPerQuestion={questionTimeLimit}
             personalBest={progress.personalBests['trivia-sprint']}
             onStart={() => {
+              if (isServerRound) {
+                void startServerRound();
+                return;
+              }
               setHasStartedRound(true);
               resetTimer(questionTimeLimit);
               startTimer();
-              void beginQuizBackendSession(competition ? 'ranked' : activeSessionMode);
             }}
             onCancel={() => {
               resetQuiz();
@@ -698,10 +935,12 @@ export default function QuizScreen() {
         >
           <Pause size={16} color={COLORS.dark} />
         </TouchableOpacity>
-        <View style={styles.scoreBadge}>
-          <Text style={styles.scoreText}>{score}</Text>
-          <Text style={styles.scoreLabel}>PTS</Text>
-        </View>
+        {!isServerRound && (
+          <View style={styles.scoreBadge}>
+            <Text style={styles.scoreText}>{score}</Text>
+            <Text style={styles.scoreLabel}>PTS</Text>
+          </View>
+        )}
       </View>
 
       <ScrollView
@@ -710,12 +949,14 @@ export default function QuizScreen() {
       >
         {/* Streak & Live Timer Bar */}
         <View style={styles.timerRow}>
-          <View style={styles.streakPill}>
-            <Flame size={16} color={currentStreak >= 3 ? COLORS.red : COLORS.orange} fill={currentStreak >= 3 ? COLORS.redLight : COLORS.orangeLight} />
-            <Text style={styles.streakPillText}>
-              {currentStreak}{currentStreak >= 5 ? ' · 1.5×' : currentStreak >= 3 ? ' · 1.2×' : ' streak'}
-            </Text>
-          </View>
+          {!isServerRound && (
+            <View style={styles.streakPill}>
+              <Flame size={16} color={currentStreak >= 3 ? COLORS.red : COLORS.orange} fill={currentStreak >= 3 ? COLORS.redLight : COLORS.orangeLight} />
+              <Text style={styles.streakPillText}>
+                {currentStreak}{currentStreak >= 5 ? ' · 1.5×' : currentStreak >= 3 ? ' · 1.2×' : ' streak'}
+              </Text>
+            </View>
+          )}
           <View style={styles.timerBarWrap}>
             <TimerBar timeLeft={timeLeft} totalTime={questionTimeLimit} />
           </View>
@@ -726,17 +967,17 @@ export default function QuizScreen() {
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={lifelines.fiftyFiftyUsed ? 'Fifty-fifty lifeline already used' : 'Use fifty-fifty lifeline'}
-            accessibilityState={{ disabled: lifelines.fiftyFiftyUsed || isAnswered }}
+            accessibilityState={{ disabled: lifelines.fiftyFiftyUsed || fiftyFiftyLoading || isAnswered, busy: fiftyFiftyLoading }}
             style={[
               styles.lifelineBtn,
               lifelines.fiftyFiftyUsed && styles.lifelineBtnUsed,
             ]}
             onPress={handleFiftyFifty}
-            disabled={lifelines.fiftyFiftyUsed || isAnswered}
+            disabled={lifelines.fiftyFiftyUsed || fiftyFiftyLoading || isAnswered}
           >
             <Text style={styles.lifelineIcon}>✂️</Text>
             <Text style={styles.lifelineLabel}>
-              {lifelines.fiftyFiftyUsed ? '50:50 Used' : '50:50'}
+              {fiftyFiftyLoading ? '50:50…' : lifelines.fiftyFiftyUsed ? '50:50 Used' : '50:50'}
             </Text>
           </TouchableOpacity>
 
@@ -757,6 +998,10 @@ export default function QuizScreen() {
             </Text>
           </TouchableOpacity>
         </View>
+
+        {lifelineError && (
+          <Text accessibilityRole="alert" style={styles.cloudStatusText}>{lifelineError}</Text>
+        )}
 
         <ShakeView trigger={shakeTrigger}>
         <QuestionSlide slideKey={currentQuestionIndex} style={styles.questionSlideWrap}>
@@ -796,7 +1041,8 @@ export default function QuizScreen() {
             const isEliminated = eliminatedOptions.includes(index);
             const isCorrect = index === currentQuestion.correct_option_index;
             const isSelected = selectedOption === index;
-            const isWrong = isAnswered && isSelected && !isCorrect;
+            const isLockedIn = isServerRound && isAnswered && isSelected;
+            const isWrong = !isServerRound && isAnswered && isSelected && !isCorrect;
             const isDimmed = isAnswered && !isCorrect && !isSelected;
 
             return (
@@ -809,6 +1055,7 @@ export default function QuizScreen() {
                   styles.optionCard,
                   isAnswered && isCorrect && styles.optionCorrect,
                   isWrong && styles.optionWrong,
+                  isLockedIn && styles.optionLockedIn,
                   isDimmed && styles.optionDimmed,
                   isEliminated && styles.optionEliminated,
                 ]}
@@ -859,7 +1106,24 @@ export default function QuizScreen() {
         </ShakeView>
 
         {/* Explanation & Next Button Banner */}
-        {isAnswered && (
+        {isAnswered && isServerRound && (
+          <View style={styles.explanationCard}>
+            <View style={styles.explanationHeader}>
+              <Text style={styles.explanationTitle}>
+                {selectedOption === -1 ? '⏰ Time’s up' : '🔒 Answer locked in'}
+              </Text>
+            </View>
+            <GameButton
+              label={currentQuestionIndex + 1 >= totalQuestions ? 'View Results' : 'Next Question'}
+              variant="primary"
+              compact
+              haptic={false}
+              rightIcon={<ChevronRight size={18} color={COLORS.white} />}
+              onPress={handleNext}
+            />
+          </View>
+        )}
+        {isAnswered && !isServerRound && (
           <View
             style={[
               styles.explanationCard,
@@ -928,7 +1192,7 @@ export default function QuizScreen() {
         onConfirm={confirmExitQuiz}
         onCancel={() => {
           setExitConfirmVisible(false);
-          if (!isAnswered && !paused && hasStartedRound) startTimer();
+          if (!isAnswered && !paused && !fiftyFiftyLoading && hasStartedRound) startTimer();
         }}
       />
     </SafeAreaView>
@@ -1264,6 +1528,10 @@ const styles = StyleSheet.create({
     color: '#A82B20',
     fontWeight: '800',
   },
+  optionLockedIn: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primaryLight,
+  },
   optionDimmed: {
     opacity: 0.45,
   },
@@ -1470,6 +1738,12 @@ const styles = StyleSheet.create({
   missedReviewBody: { gap: SPACING.sm },
   missedQuestionList: { gap: SPACING.sm },
   missedQuestionCard: { gap: 6, padding: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 14 },
+  reviewHeadingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  reviewMark: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  reviewMarkText: { fontSize: 11, fontWeight: '900' },
+  reviewMarkRight: { color: '#1E6A36' },
+  reviewMarkMissed: { color: '#A82B20' },
+  reviewAnswerRight: { color: '#1E6A36' },
   missedQuestionNumber: { color: COLORS.gray, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
   missedQuestionText: { color: COLORS.dark, fontSize: 13, lineHeight: 19, fontWeight: '800' },
   missedSelectedAnswer: { color: COLORS.redDark, fontSize: 11, lineHeight: 16 },

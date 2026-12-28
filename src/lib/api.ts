@@ -78,6 +78,9 @@ export type SubmitSessionResult = {
   score: number;
   correctAnswers: number;
   totalItems: number;
+  bestStreak: number;
+  /** Reflection games only: who scored the written answers. */
+  gradingMethod?: 'ai' | 'rubric';
   progress: {
     xpEarned: number;
     xp: number;
@@ -96,6 +99,9 @@ export type SubmitSessionResult = {
     correctChoiceIndex?: number;
     correctAnswer?: string;
     gateFailure?: string;
+    /** Reflection games only: each scored 0 to 10. */
+    criteria?: { relevance: number; clarity: number; depth: number; originality: number };
+    feedback?: string;
     explanation?: string;
     reference?: string;
   }>;
@@ -558,6 +564,14 @@ export function startSession(gameId: string, options: { mode?: 'ranked' | 'pract
       mode: options.mode ?? 'ranked',
     }),
   });
+}
+
+/** Trivia Sprint's 50/50, once per round. Returns two wrong options to hide, by position. */
+export function requestFiftyFifty(sessionId: string, itemId: string) {
+  return apiRequest<{ itemId: string; removedChoiceIndexes: number[] }>(
+    `/sessions/${encodeURIComponent(sessionId)}/fifty-fifty`,
+    { method: 'POST', body: JSON.stringify({ itemId }) },
+  );
 }
 
 export function submitSession(sessionId: string, answers: SessionAnswer[]) {

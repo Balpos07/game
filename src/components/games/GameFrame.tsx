@@ -24,7 +24,8 @@ type GameFrameProps = {
   subtitle: string;
   current: number;
   total: number;
-  score: number;
+  /** Left out when the score is only known at the end. */
+  score?: number;
   children: ReactNode;
 };
 
@@ -47,10 +48,12 @@ export function GameFrame({ title, subtitle, current, total, score, children }: 
           <Text style={styles.topTitle}>{title}</Text>
           <Text style={styles.topSubtitle}>{subtitle}</Text>
         </View>
-        <View style={styles.scoreBadge} accessibilityLabel={`Score ${score.toLocaleString()}`}>
-          <Text style={styles.scoreBadgeLabel}>SCORE</Text>
-          <Text style={styles.scoreBadgeText}>{score}</Text>
-        </View>
+        {score !== undefined && (
+          <View style={styles.scoreBadge} accessibilityLabel={`Score ${score.toLocaleString()}`}>
+            <Text style={styles.scoreBadgeLabel}>SCORE</Text>
+            <Text style={styles.scoreBadgeText}>{score}</Text>
+          </View>
+        )}
       </View>
       <View style={styles.progressWrap}>
         <View style={styles.progressRow}>
@@ -106,6 +109,8 @@ type GameSummaryProps = {
   onReplay?: () => void;
   challengeId?: string;
   challengeScoreSync?: ChallengeScoreSync;
+  /** Extra content, shown above the buttons. */
+  children?: ReactNode;
 };
 
 export function ChallengeResultsPanel({
@@ -205,15 +210,17 @@ export function GameSummary({
   onReplay,
   challengeId,
   challengeScoreSync,
+  children,
 }: GameSummaryProps) {
   const router = useRouter();
   const { user } = useAuth();
   const [shareError, setShareError] = useState<string | null>(null);
-  const isCompletedRound = Boolean(onReplay);
+  // A friend challenge is played once, so it has a result but no replay.
+  const isCompletedRound = Boolean(onReplay || challengeId);
 
   const shareScore = async () => {
     const text = challengeId
-      ? `I scored ${score.toLocaleString()} in ${title} on THE UNPACKING: Play Along. Join the same friend challenge with code ${challengeId.toUpperCase()}.`
+      ? `I scored ${score.toLocaleString()} in a friend challenge on THE UNPACKING: Play Along.`
       : `I scored ${score.toLocaleString()} in ${title} on THE UNPACKING: Play Along. Think you can beat it?`;
     try {
       await Share.share({ message: text });
@@ -255,6 +262,7 @@ export function GameSummary({
             </View>
           </View>
         )}
+        {children}
         {challengeId && (
           <ChallengeResultsPanel
             challengeId={challengeId}
@@ -265,13 +273,15 @@ export function GameSummary({
         )}
         {isCompletedRound && (
           <>
-            <GameButton
-              label="Play Again"
-              variant="primary"
-              style={styles.replayButtonWrap}
-              leftIcon={<RotateCcw size={17} color={COLORS.white} />}
-              onPress={onReplay}
-            />
+            {onReplay && (
+              <GameButton
+                label="Play Again"
+                variant="primary"
+                style={styles.replayButtonWrap}
+                leftIcon={<RotateCcw size={17} color={COLORS.white} />}
+                onPress={onReplay}
+              />
+            )}
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityHint={user && !user.isAnonymous ? 'Opens friend challenge setup' : 'Opens account creation'}

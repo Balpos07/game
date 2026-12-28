@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  ActivityIndicator,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
@@ -15,7 +14,7 @@ import { COLORS, SHADOWS, SPACING, TABULAR_NUMS } from '@/constants/theme';
 import { GameIcon } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
-import { useQuestionBank } from '@/hooks/useQuestionBank';
+import { DEFAULT_TRIVIA_QUESTIONS } from '@/data/questions';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
 import { useQuizStore } from '@/store/useQuizStore';
 import { XP_PER_LEVEL } from '@/lib/playerProgress';
@@ -45,7 +44,6 @@ export default function ChallengesScreen() {
   const isCompact = width < 420;
   const { user, loading: authLoading } = useAuth();
   const { progress } = usePlayerProgress(user?.uid ?? null, authLoading);
-  const { questions, ready, error: questionError } = useQuestionBank();
   const { playClick } = useSoundEffects();
   const { startQuiz } = useQuizStore();
   const currentLevel = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
@@ -56,9 +54,8 @@ export default function ChallengesScreen() {
     count: number,
     run: { type: 'daily' | 'event' | 'story'; id: string },
   ) => {
-    if (!ready) return;
     playClick();
-    const selected = pickQuestions(questions, category, count);
+    const selected = pickQuestions(DEFAULT_TRIVIA_QUESTIONS, category, count);
     if (selected.length === 0) return;
     startQuiz(selected, run);
     router.push('/quiz');
@@ -89,29 +86,11 @@ export default function ChallengesScreen() {
         contentContainerStyle={[styles.scrollContent, isCompact && styles.scrollContentCompact]}
         showsVerticalScrollIndicator={false}
       >
-        {!ready && (
-          <View
-            accessibilityRole="progressbar"
-            accessibilityLabel="Loading challenge questions"
-            style={styles.questionBankStatus}
-          >
-            <ActivityIndicator size="small" color={COLORS.primaryDark} />
-            <Text style={styles.questionBankStatusText}>Preparing your challenge questions…</Text>
-          </View>
-        )}
-        {questionError && (
-          <View accessibilityRole="alert" style={styles.questionBankNotice}>
-            <Text style={styles.questionBankStatusText}>
-              Online questions are unavailable. Challenges can still use the built-in question pack.
-            </Text>
-          </View>
-        )}
         <TouchableOpacity
           accessibilityRole="button"
-          style={[styles.featuredCard, !ready && styles.disabledCard]}
+          style={styles.featuredCard}
           onPress={startDailyChallenge}
           activeOpacity={0.88}
-          disabled={!ready}
         >
           <View style={styles.featuredGlow} pointerEvents="none" />
           <View style={styles.featuredIcon}>
@@ -157,9 +136,8 @@ export default function ChallengesScreen() {
           <TouchableOpacity
             accessibilityRole="button"
             activeOpacity={0.85}
-            style={[styles.eventCard, !ready && styles.disabledCard]}
+            style={styles.eventCard}
             onPress={() => startWeeklyChallenge(weeklyEvent.event)}
-            disabled={!ready}
           >
             <GameIcon id={weeklyEvent.event.id} kind="event" size={50} />
             <View style={styles.eventCopy}>
@@ -182,9 +160,9 @@ export default function ChallengesScreen() {
               <TouchableOpacity
                 key={quest.id}
                 accessibilityRole="button"
-                style={[styles.questCard, (!unlocked || !ready) && styles.disabledCard]}
+                style={[styles.questCard, !unlocked && styles.disabledCard]}
                 onPress={() => startStoryChallenge(quest)}
-                disabled={!unlocked || !ready}
+                disabled={!unlocked}
                 activeOpacity={0.85}
               >
                 <GameIcon id={quest.id} kind="event" size={46} />
@@ -236,9 +214,6 @@ const styles = StyleSheet.create({
   headerSubtitle: { marginTop: 2, fontSize: 13, lineHeight: 18, color: COLORS.gray, fontWeight: '500' },
   scrollContent: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32, gap: 20, backgroundColor: COLORS.background, flexGrow: 1 },
   scrollContentCompact: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24, gap: 16 },
-  questionBankStatus: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.sm, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 14, paddingHorizontal: SPACING.md },
-  questionBankNotice: { padding: SPACING.md, backgroundColor: COLORS.blueLight, borderWidth: 1, borderColor: COLORS.blueBorder, borderRadius: 14 },
-  questionBankStatusText: { color: COLORS.blueDark, fontSize: 12, lineHeight: 17 },
   featuredCard: {
     overflow: 'hidden',
     position: 'relative',

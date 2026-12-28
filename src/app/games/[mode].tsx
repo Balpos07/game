@@ -23,6 +23,7 @@ import {
 import { useGameProgress } from '@/hooks/useGameProgress';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
 import { CommunityGameScreen } from '@/components/games/CommunityGameScreen';
+import { ServerReflectionRound } from '@/components/games/ServerReflectionRound';
 import { isCommunityGameMode } from '@/data/community-games';
 import type { SessionAnswer } from '@/lib/api';
 
@@ -138,6 +139,9 @@ export default function ActivityGameScreen() {
       itemIds={(Array.isArray(params.itemIds) ? params.itemIds[0] : params.itemIds)?.split(',').filter(Boolean)}
     />;
   }
+  // Friend challenges hand over their own prompt ids, which the screen below plays.
+  const challengeId = Array.isArray(params.challengeId) ? params.challengeId[0] : params.challengeId;
+  if (mode && isActivityMode(mode) && !challengeId) return <ServerReflectionRound key={mode} gameId={mode} />;
   return <LegacyActivityGameScreen />;
 }
 
