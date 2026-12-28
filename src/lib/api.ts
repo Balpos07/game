@@ -199,12 +199,27 @@ export async function apiRequest<T>(
   throw new ApiError(message || 'The backend request failed.', response.status, body?.code);
 }
 
+let pendingGuestSession: Promise<string> | null = null;
+let pendingTokenRefresh: Promise<boolean> | null = null;
+
 export async function ensureGuestSession(): Promise<string> {
   const saved = await storage.getItem(GUEST_TOKEN_KEY);
   if (saved) return saved;
-  const result = await apiRequest<{ guestToken: string }>('/guest/sessions', { method: 'POST' }, { allowGuest: false });
-  await storage.setItem(GUEST_TOKEN_KEY, result.guestToken);
-  return result.guestToken;
+  if (!pendingGuestSession) {
+    pendingGuestSession = apiRequest<{ guestToken: string }>(
+      '/guest/sessions',
+      { method: 'POST' },
+      { allowGuest: false },
+    )
+      .then(async (result) => {
+        await storage.setItem(GUEST_TOKEN_KEY, result.guestToken);
+        return result.guestToken;
+      })
+      .finally(() => {
+        pendingGuestSession = null;
+      });
+  }
+  return pendingGuestSession;
 }
 
 export async function saveAuthResult(result: ApiAuthResult): Promise<void> {
@@ -229,22 +244,40 @@ export async function clearAuth(): Promise<void> {
 }
 
 export async function refreshTokens(): Promise<boolean> {
+  if (pendingTokenRefresh) return pendingTokenRefresh;
   const refreshToken = await storage.getItem(REFRESH_TOKEN_KEY);
   if (!refreshToken) return false;
-  try {
-    const result = await apiRequest<{ accessToken: string; refreshToken: string }>(
-      '/auth/refresh',
-      { method: 'POST', body: JSON.stringify({ refreshToken }) },
-      { allowGuest: false, retryAuth: false },
-    );
-    await storage.setItem(ACCESS_TOKEN_KEY, result.accessToken);
-    await storage.setItem(REFRESH_TOKEN_KEY, result.refreshToken);
-    return true;
-  } catch {
-    await storage.removeItem(ACCESS_TOKEN_KEY);
-    await storage.removeItem(REFRESH_TOKEN_KEY);
-    return false;
-  }
+  pendingTokenRefresh = (async () => {
+    try {
+      const result = await apiRequest<{ accessToken: string; refreshToken: string }>(
+        '/auth/refresh',
+        { method: 'POST', body: JSON.stringify({ refreshToken }) },
+        { allowGuest: false, retryAuth: false },
+      );
+      await storage.setItem(ACCESS_TOKEN_KEY, result.accessToken);
+      await storage.setItem(REFRESH_TOKEN_KEY, result.refreshToken);
+      return true;
+    } catch {
+      await storage.removeItem(ACCESS_TOKEN_KEY);
+      await storage.removeItem(REFRESH_TOKEN_KEY);
+      return false;
+    } finally {
+      pendingTokenRefresh = null;
+    }
+  })();
+  return pendingTokenRefresh;
+}
+
+export function getMe() {
+  return apiRequest<{ user: ApiUser }>('/me');
+}
+
+export function getProfile() {
+  return apiRequest<{ progress: ApiProgress }>('/profile');
+}
+
+export function getGuestProgress() {
+  return apiRequest<{ progress: ApiProgress }>('/guest/progress');
 }
 
 export async function getStoredAccessToken(): Promise<string | null> {

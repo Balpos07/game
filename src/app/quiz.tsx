@@ -47,7 +47,12 @@ import { useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
 import { useQuestionBank } from '@/hooks/useQuestionBank';
 import { getQuestionCategoryLabel } from '@/types/quiz';
-import { submitScoreToFirebase } from '@/lib/gameServices';
+import {
+  ensureGuestSession,
+  startSession,
+  submitSession,
+  type SessionAnswer,
+} from '@/lib/api';
 import {
   calculateRoundRewards,
   getLocalDateKey,
@@ -120,7 +125,26 @@ export default function QuizScreen() {
   const [paused, setPaused] = useState<boolean>(false);
   const [exitConfirmVisible, setExitConfirmVisible] = useState<boolean>(false);
   const [shakeTrigger, setShakeTrigger] = useState<number>(0);
+  const [activeSessionMode, setActiveSessionMode] = useState<'ranked' | 'practice'>('ranked');
+  const activeSessionIdRef = useRef<string | null>(null);
   const resultsProcessed = useRef(false);
+
+  const beginQuizBackendSession = async (mode: 'ranked' | 'practice' = 'ranked') => {
+    setActiveSessionMode(mode);
+    try {
+      if (!user) {
+        await ensureGuestSession();
+      }
+      const started = await startSession('trivia-sprint', {
+        mode,
+        challengeId: competition?.challengeId,
+      });
+      activeSessionIdRef.current = started.sessionId;
+    } catch (error) {
+      activeSessionIdRef.current = null;
+      console.warn('Could not start backend quiz session (continuing offline):', error);
+    }
+  };
   const missedQuestionIds = useMemo(
     () => [...new Set(answers.filter(answer => !answer.isCorrect).map(answer => answer.questionId))],
     [answers],
@@ -270,46 +294,67 @@ export default function QuizScreen() {
         missedQuestionIds,
       }));
 
-      // Submit score to Firebase
-      const playerUid = user?.uid || 'guest-' + Date.now();
-      const playerName = user?.displayName || user?.email?.split('@')[0] || 'Guest Player';
+      // Submit round through POST /sessions/:sessionId/submit
+      const sessionId = activeSessionIdRef.current;
+      const sessionAnswers: SessionAnswer[] = answers.map(a => ({
+        itemId: a.questionId,
+        timeMs: Math.max(0, Math.round(a.responseTimeMs)),
+        ...(a.selectedOptionIndex >= 0 ? { choiceIndex: a.selectedOptionIndex } : {}),
+      }));
+
+      if (!sessionId) {
+        setSubmittingScore(false);
+        setScoreSubmitted(false);
+        setScoreSubmissionError('Saved on this device — backend session unavailable for this round.');
+        return;
+      }
 
       setSubmittingScore(true);
-      submitScoreToFirebase({
-        uid: playerUid,
-        name: playerName,
-        score,
-        correctAnswers: correctAnswersCount,
-        totalQuestions,
-        date: Date.now(),
-        challengeId: competition?.challengeId,
-        gameId: 'trivia-sprint',
-      }).then(result => {
-        if (!result.success) throw new Error(result.error ?? 'Score could not be submitted.');
-        setScoreSubmitted(true);
-        setScoreSubmissionError(null);
-      }).catch((err) => {
-        console.warn('Failed to submit score to Firebase:', err);
-        setScoreSubmissionError(err instanceof Error ? err.message : 'Score could not be submitted.');
-      }).finally(() => {
-        setSubmittingScore(false);
-      });
+      submitSession(sessionId, sessionAnswers)
+        .then(result => {
+          activeSessionIdRef.current = null;
+          setScoreSubmitted(true);
+          setScoreSubmissionError(null);
+          setEarnedXp(result.progress.xpEarned);
+          setLeveledUp(result.progress.leveledUp);
+          setNewLevel(result.progress.level);
+          setProgress(current => ({
+            ...current,
+            xp: Math.max(current.xp, result.progress.xp),
+            currentDailyStreak: result.progress.currentStreak,
+            bestDailyStreak: Math.max(current.bestDailyStreak, result.progress.longestStreak),
+          }));
+        })
+        .catch((err) => {
+          console.warn('Failed to submit quiz session:', err);
+          setScoreSubmitted(false);
+          setScoreSubmissionError(
+            err instanceof Error ? err.message : 'Score could not be submitted to the backend.',
+          );
+        })
+        .finally(() => {
+          setSubmittingScore(false);
+        });
     }
   }, [status]);
 
   const handlePracticeMissedQuestions = () => {
     if (missedQuestions.length === 0) return;
     resultsProcessed.current = false;
+    activeSessionIdRef.current = null;
     setScoreSubmitted(false);
     setScoreSubmissionError(null);
     setMissedReviewExpanded(false);
+    setHasStartedRound(true);
     playClick();
     startQuiz(missedQuestions);
+    void beginQuizBackendSession('practice');
   };
 
   // Restart quiz
   const handlePlayAgain = () => {
     resultsProcessed.current = false;
+    activeSessionIdRef.current = null;
     setScoreSubmitted(false);
     setScoreSubmissionError(null);
     setMissedReviewExpanded(false);
@@ -321,6 +366,7 @@ export default function QuizScreen() {
 
     const shuffled = [...questionBank].sort(() => 0.5 - Math.random()).slice(0, 10);
     startQuiz(shuffled);
+    void beginQuizBackendSession('ranked');
   };
 
   // Pause & Exit with styled in-game modal
@@ -608,6 +654,7 @@ export default function QuizScreen() {
               setHasStartedRound(true);
               resetTimer(questionTimeLimit);
               startTimer();
+              void beginQuizBackendSession(competition ? 'ranked' : activeSessionMode);
             }}
             onCancel={() => {
               resetQuiz();

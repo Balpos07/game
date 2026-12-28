@@ -14,6 +14,7 @@ import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { BIBLE_LETTER_PROMPTS, type BibleLetterPrompt } from '@/data/bible-az';
 import { useGameProgress } from '@/hooks/useGameProgress';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
+import type { SessionAnswer } from '@/lib/api';
 import type { RoundAnswer } from '@/lib/playerProgress';
 
 const ROUND_SIZE = 8;
@@ -62,6 +63,7 @@ export default function BibleAZScreen() {
   const [currentStreak, setCurrentStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
   const [answers, setAnswers] = useState<RoundAnswer[]>([]);
+  const [sessionAnswers, setSessionAnswers] = useState<SessionAnswer[]>([]);
   const [finished, setFinished] = useState(false);
   const [earnedXp, setEarnedXp] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -69,11 +71,15 @@ export default function BibleAZScreen() {
   const inputRef = useRef('');
   const timeLeftRef = useRef(ROUND_SECONDS);
   const { playClick, playCorrect, playWrong } = useSoundEffects();
-  const { ready, challengeScoreSync, saveScoredResult, resetRecordGuard } = useGameProgress({
+  const { ready, challengeScoreSync, beginSession, saveScoredResult, resetRecordGuard } = useGameProgress({
     gameId: 'bible-a-z',
     title: 'Bible A–Z Challenge',
     category: 'bible',
   });
+
+  useEffect(() => {
+    if (ready) void beginSession({ mode: 'ranked', challengeId });
+  }, [beginSession, challengeId, ready]);
   const prompt = prompts[questionIndex];
 
   const submitAnswer = useCallback((timedOut = false) => {
@@ -99,6 +105,11 @@ export default function BibleAZScreen() {
     }
 
     setAnswers(current => [...current, { questionId: currentPrompt.letter, isCorrect: correct }]);
+    setSessionAnswers(current => [...current, {
+      itemId: currentPrompt.letter,
+      timeMs: Math.max(0, (ROUND_SECONDS - timeLeftRef.current) * 1000),
+      ...(answer ? { text: answer } : {}),
+    }]);
   }, [currentStreak, playCorrect, playWrong, prompts, questionIndex]);
 
   useEffect(() => {
@@ -127,6 +138,7 @@ export default function BibleAZScreen() {
         bestStreak,
         answers,
         challengeId,
+        sessionAnswers,
       });
       setEarnedXp(xp);
       setSaveError(null);
@@ -167,9 +179,11 @@ export default function BibleAZScreen() {
     setCurrentStreak(0);
     setBestStreak(0);
     setAnswers([]);
+    setSessionAnswers([]);
     setFinished(false);
     setEarnedXp(0);
     setSaveError(null);
+    void beginSession({ mode: 'ranked', challengeId });
   };
 
   if (finished) {

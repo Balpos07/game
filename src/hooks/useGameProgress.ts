@@ -1,7 +1,14 @@
 import { useCallback, useRef, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
-import { submitScoreToFirebase } from '@/lib/gameServices';
+import {
+  ensureGuestSession,
+  startSession,
+  submitSession,
+  type SessionAnswer,
+  type StartedSession,
+  type SubmitSessionResult,
+} from '@/lib/api';
 import {
   calculateParticipationRewards,
   calculateRoundRewards,
@@ -25,6 +32,7 @@ type ScoredGameResult = {
   bestStreak: number;
   answers: RoundAnswer[];
   challengeId?: string;
+  sessionAnswers?: SessionAnswer[];
 };
 
 export type ChallengeScoreSync = {
@@ -36,16 +44,85 @@ export function useGameProgress({ gameId, title, category }: GameProgressOptions
   const { user, loading: authLoading } = useAuth();
   const { progress, setProgress, ready } = usePlayerProgress(user?.uid ?? null, authLoading);
   const recorded = useRef(false);
+  const activeSessionRef = useRef<StartedSession | null>(null);
   const [challengeScoreSync, setChallengeScoreSync] = useState<ChallengeScoreSync>({
     status: 'idle',
     message: null,
   });
 
-  const submitChallengeScore = useCallback((
-    score: number,
-    correctAnswers: number,
-    totalQuestions: number,
+  const beginSession = useCallback(async (
+    options: { mode?: 'ranked' | 'practice'; challengeId?: string } = {},
+  ): Promise<StartedSession | null> => {
+    try {
+      if (!user) {
+        await ensureGuestSession();
+      }
+      const session = await startSession(gameId, {
+        mode: options.mode ?? 'ranked',
+        challengeId: options.challengeId,
+      });
+      activeSessionRef.current = session;
+      return session;
+    } catch (error) {
+      activeSessionRef.current = null;
+      console.warn(`Could not start backend session for ${gameId}:`, error);
+      return null;
+    }
+  }, [gameId, user]);
+
+  const submitBackendSession = useCallback(async (
+    sessionAnswers: SessionAnswer[],
     challengeId?: string,
+  ): Promise<SubmitSessionResult | null> => {
+    const session = activeSessionRef.current;
+    if (!session) {
+      if (challengeId) {
+        setChallengeScoreSync({
+          status: 'error',
+          message: 'Saved locally — backend session was unavailable for this round.',
+        });
+      }
+      return null;
+    }
+
+    setChallengeScoreSync({
+      status: 'pending',
+      message: challengeId ? 'Saving your challenge result…' : 'Saving your round to the server…',
+    });
+
+    try {
+      const result = await submitSession(session.sessionId, sessionAnswers);
+      activeSessionRef.current = null;
+      setProgress(current => ({
+        ...current,
+        xp: Math.max(current.xp, result.progress.xp),
+        currentDailyStreak: result.progress.currentStreak,
+        bestDailyStreak: Math.max(current.bestDailyStreak, result.progress.longestStreak),
+      }));
+      setChallengeScoreSync({
+        status: 'saved',
+        message: challengeId
+          ? 'Your result is saved to this friend challenge.'
+          : result.leaderboard.eligible
+            ? 'Score saved to the leaderboard!'
+            : 'Progress saved to your profile.',
+      });
+      return result;
+    } catch (error: unknown) {
+      const message = error instanceof Error
+        ? error.message
+        : 'Round could not be submitted to the backend.';
+      setChallengeScoreSync({ status: 'error', message });
+      return null;
+    }
+  }, [setProgress]);
+
+  const submitChallengeScore = useCallback((
+    _score: number,
+    _correctAnswers: number,
+    _totalQuestions: number,
+    challengeId?: string,
+    sessionAnswers?: SessionAnswer[],
   ) => {
     if (!challengeId) return;
     if (!user || user.isAnonymous) {
@@ -56,26 +133,8 @@ export function useGameProgress({ gameId, title, category }: GameProgressOptions
       return;
     }
 
-    setChallengeScoreSync({ status: 'pending', message: 'Saving your challenge result…' });
-    void submitScoreToFirebase({
-      uid: user.uid,
-      name: user.displayName || user.email?.split('@')[0] || 'Player',
-      score,
-      correctAnswers,
-      totalQuestions,
-      date: Date.now(),
-      challengeId,
-      gameId,
-    }).then(result => {
-      if (!result.success) throw new Error(result.error ?? 'Challenge score could not be saved.');
-      setChallengeScoreSync({ status: 'saved', message: 'Your result is saved to this friend challenge.' });
-    }).catch((error: unknown) => {
-      setChallengeScoreSync({
-        status: 'error',
-        message: error instanceof Error ? error.message : 'Challenge score could not be saved.',
-      });
-    });
-  }, [gameId, user]);
+    void submitBackendSession(sessionAnswers ?? [], challengeId);
+  }, [submitBackendSession, user]);
 
   const saveScoredResult = useCallback((result: ScoredGameResult) => {
     if (!ready) throw new Error('Player progress is still loading.');
@@ -106,16 +165,26 @@ export function useGameProgress({ gameId, title, category }: GameProgressOptions
       xpEarned: rewards.xpEarned,
       challengeId: result.challengeId,
     }));
-    submitChallengeScore(
-      result.score,
-      result.correctAnswers,
-      result.totalQuestions,
-      result.challengeId,
-    );
-    return rewards.xpEarned;
-  }, [category, gameId, progress, ready, setProgress, submitChallengeScore, title]);
 
-  const saveParticipationResult = useCallback((score: number, challengeId?: string) => {
+    if (result.sessionAnswers && activeSessionRef.current) {
+      void submitBackendSession(result.sessionAnswers, result.challengeId);
+    } else if (result.challengeId) {
+      submitChallengeScore(
+        result.score,
+        result.correctAnswers,
+        result.totalQuestions,
+        result.challengeId,
+        result.sessionAnswers,
+      );
+    }
+    return rewards.xpEarned;
+  }, [category, gameId, progress, ready, setProgress, submitBackendSession, submitChallengeScore, title]);
+
+  const saveParticipationResult = useCallback((
+    score: number,
+    challengeId?: string,
+    sessionAnswers?: SessionAnswer[],
+  ) => {
     if (!ready) throw new Error('Player progress is still loading.');
     if (recorded.current) return 0;
     recorded.current = true;
@@ -136,12 +205,18 @@ export function useGameProgress({ gameId, title, category }: GameProgressOptions
       xpEarned: rewards.xpEarned,
       challengeId,
     }));
-    submitChallengeScore(score, 0, 0, challengeId);
+
+    if (sessionAnswers && activeSessionRef.current) {
+      void submitBackendSession(sessionAnswers, challengeId);
+    } else if (challengeId) {
+      submitChallengeScore(score, 0, 0, challengeId, sessionAnswers);
+    }
     return rewards.xpEarned;
-  }, [category, gameId, progress, ready, setProgress, submitChallengeScore, title]);
+  }, [category, gameId, progress, ready, setProgress, submitBackendSession, submitChallengeScore, title]);
 
   const resetRecordGuard = useCallback(() => {
     recorded.current = false;
+    activeSessionRef.current = null;
     setChallengeScoreSync({ status: 'idle', message: null });
   }, []);
 
@@ -150,6 +225,8 @@ export function useGameProgress({ gameId, title, category }: GameProgressOptions
     setProgress,
     ready,
     challengeScoreSync,
+    beginSession,
+    submitBackendSession,
     submitChallengeScore,
     saveScoredResult,
     saveParticipationResult,

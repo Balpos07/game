@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -22,6 +22,7 @@ import {
   recordGameResult,
 } from '@/lib/playerProgress';
 import { BIBLICAL_STATEMENTS, type BiblicalClassification, type BiblicalStatement } from '@/data/is-it-biblical';
+import type { SessionAnswer } from '@/lib/api';
 
 const QUESTIONS_PER_ROUND = 5;
 const POINTS_PER_CORRECT_ANSWER = 100;
@@ -57,10 +58,12 @@ export default function IsItBiblicalScreen() {
   const rawItemIds = Array.isArray(params.itemIds) ? params.itemIds[0] : params.itemIds;
   const challengeItems = rawItemIds ? rawItemIds.split(',').filter(Boolean) : undefined;
   const {
+    ready,
     progress,
     setProgress,
     challengeScoreSync,
-    submitChallengeScore,
+    beginSession,
+    submitBackendSession,
     resetRecordGuard,
   } = useGameProgress({ gameId: 'is-it-biblical', title: 'Is It Biblical?', category: 'bible' });
   const { playClick, playCorrect, playWrong } = useSoundEffects();
@@ -73,9 +76,14 @@ export default function IsItBiblicalScreen() {
   const [currentStreak, setCurrentStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
   const [answers, setAnswers] = useState<AnswerRecord[]>([]);
+  const [sessionAnswers, setSessionAnswers] = useState<SessionAnswer[]>([]);
   const [finished, setFinished] = useState(false);
   const [earnedXp, setEarnedXp] = useState(0);
   const resultsProcessed = useRef(false);
+
+  useEffect(() => {
+    if (ready) void beginSession({ mode: 'ranked', challengeId });
+  }, [beginSession, challengeId, ready]);
 
   const statement = statements[questionIndex];
 
@@ -95,6 +103,11 @@ export default function IsItBiblicalScreen() {
       setCurrentStreak(0);
     }
     setAnswers(current => [...current, { questionId: statement.id, isCorrect: correct }]);
+    setSessionAnswers(current => [...current, {
+      itemId: statement.id,
+      timeMs: 0,
+      choiceIndex: ANSWER_CHOICES.indexOf(choice),
+    }]);
     setResult({ selected: choice, correct });
   };
 
@@ -124,7 +137,7 @@ export default function IsItBiblicalScreen() {
       xpEarned: rewards.xpEarned,
       challengeId,
     }));
-    submitChallengeScore(score, correctCount, statements.length, challengeId);
+    void submitBackendSession(sessionAnswers, challengeId);
     setEarnedXp(rewards.xpEarned);
     setFinished(true);
   };
@@ -150,9 +163,11 @@ export default function IsItBiblicalScreen() {
     setCurrentStreak(0);
     setBestStreak(0);
     setAnswers([]);
+    setSessionAnswers([]);
     setFinished(false);
     setEarnedXp(0);
     resultsProcessed.current = false;
+    void beginSession({ mode: 'ranked', challengeId });
   };
 
   if (finished) {

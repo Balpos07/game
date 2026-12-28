@@ -24,6 +24,7 @@ import { useGameProgress } from '@/hooks/useGameProgress';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
 import { CommunityGameScreen } from '@/components/games/CommunityGameScreen';
 import { isCommunityGameMode } from '@/data/community-games';
+import type { SessionAnswer } from '@/lib/api';
 
 type ActivityMode = 'no-yes-or-no' | 'explain-in-30' | 'what-would-you-do' | 'ten-second-debate';
 type ActivityPrompt = {
@@ -163,6 +164,7 @@ function LegacyActivityGameScreen() {
   const [result, setResult] = useState<PromptResult>(null);
   const [score, setScore] = useState(0);
   const [completedPrompts, setCompletedPrompts] = useState(0);
+  const [sessionAnswers, setSessionAnswers] = useState<SessionAnswer[]>([]);
   const [finished, setFinished] = useState(false);
   const [earnedXp, setEarnedXp] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -176,6 +178,12 @@ function LegacyActivityGameScreen() {
     category: config?.category ?? 'fun',
   });
   const prompt = prompts[questionIndex];
+
+  useEffect(() => {
+    if (mode && progress.ready) {
+      void progress.beginSession({ mode: 'ranked', challengeId });
+    }
+  }, [challengeId, mode, progress.beginSession, progress.ready]);
 
   const completeTextPrompt = useCallback((timedOut = false) => {
     if (!mode || !prompt || resultRef.current) return;
@@ -212,6 +220,12 @@ function LegacyActivityGameScreen() {
 
     resultRef.current = true;
     setResult({ completed, message });
+    setSessionAnswers(current => [...current, {
+      itemId: prompt.id,
+      timeMs: config?.duration ? Math.max(0, (config.duration - timerRef.current) * 1000) : 0,
+      ...(trimmed ? { text: trimmed } : {}),
+      ...(mode === 'ten-second-debate' && selectedSide !== null ? { side: selectedSide ? 'for' : 'against' } : {}),
+    }]);
     if (completed) {
       setScore(total => total + points);
       setCompletedPrompts(total => total + 1);
@@ -240,7 +254,7 @@ function LegacyActivityGameScreen() {
 
   const finishRound = () => {
     try {
-      const xp = progress.saveParticipationResult(score, challengeId);
+      const xp = progress.saveParticipationResult(score, challengeId, sessionAnswers);
       setEarnedXp(xp);
       setSaveError(null);
       setFinished(true);
@@ -284,9 +298,11 @@ function LegacyActivityGameScreen() {
     setResult(null);
     setScore(0);
     setCompletedPrompts(0);
+    setSessionAnswers([]);
     setFinished(false);
     setEarnedXp(0);
     setSaveError(null);
+    if (mode) void progress.beginSession({ mode: 'ranked', challengeId });
   };
 
   if (!mode || !config) {
@@ -389,6 +405,11 @@ function LegacyActivityGameScreen() {
                     if (resultRef.current || selectedPerspective === null) return;
                     resultRef.current = true;
                     setResult({ completed: true, message: 'Perspective considered.' });
+                    setSessionAnswers(current => [...current, {
+                      itemId: prompt.id,
+                      timeMs: 0,
+                      perspectiveIndex: selectedPerspective,
+                    }]);
                     setCompletedPrompts(total => total + 1);
                     setScore(total => total + 50);
                     playFinished();

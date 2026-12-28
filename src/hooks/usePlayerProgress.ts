@@ -6,7 +6,7 @@ import {
   type PlayerProgress,
 } from '@/lib/playerProgress';
 import { storage } from '@/lib/storage';
-import { apiRequest, type ApiProgress } from '@/lib/api';
+import { ensureGuestSession, getGuestProgress, getProfile, type ApiProgress } from '@/lib/api';
 
 function applyApiProgress(local: PlayerProgress, api: ApiProgress): PlayerProgress {
   return {
@@ -56,13 +56,14 @@ export function usePlayerProgress(uid: string | null, authLoading: boolean) {
 
       try {
         if (uid) {
-          const profile = await apiRequest<{ progress: ApiProgress }>('/profile');
+          const profile = await getProfile();
           if (cancelled) return;
           const accountProgress = applyApiProgress(local, profile.progress);
           setProgress(accountProgress);
           setProgressOwner(uid);
         } else {
-          const guest = await apiRequest<{ progress: ApiProgress }>('/guest/progress');
+          await ensureGuestSession();
+          const guest = await getGuestProgress();
           if (cancelled) return;
           const guestProgress = applyApiProgress(local, guest.progress);
           setProgress(guestProgress);

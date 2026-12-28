@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -24,6 +24,7 @@ import {
 } from '@/lib/playerProgress';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
 import { WHO_AM_I_CHARACTERS, type WhoAmICharacter } from '@/data/who-am-i';
+import type { SessionAnswer } from '@/lib/api';
 
 const QUESTIONS_PER_ROUND = 5;
 const MAX_ATTEMPTS = 3;
@@ -71,9 +72,12 @@ export default function WhoAmIGameScreen() {
   const rawItemIds = Array.isArray(params.itemIds) ? params.itemIds[0] : params.itemIds;
   const challengeItems = rawItemIds ? rawItemIds.split(',').filter(Boolean) : undefined;
   const {
+    ready,
     progress,
     setProgress,
     challengeScoreSync,
+    beginSession,
+    submitBackendSession,
     submitChallengeScore,
     resetRecordGuard,
   } = useGameProgress({ gameId: 'who-am-i', title: 'Who Am I?', category: 'mixed' });
@@ -89,9 +93,14 @@ export default function WhoAmIGameScreen() {
   const [currentStreak, setCurrentStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
   const [answers, setAnswers] = useState<AnswerRecord[]>([]);
+  const [sessionAnswers, setSessionAnswers] = useState<SessionAnswer[]>([]);
   const [finished, setFinished] = useState(false);
   const [earnedXp, setEarnedXp] = useState(0);
   const resultsProcessed = useRef(false);
+
+  useEffect(() => {
+    if (ready) void beginSession({ mode: 'ranked', challengeId });
+  }, [beginSession, challengeId, ready]);
 
   const character = characters[questionIndex];
   const clue = useMemo(() => character?.clues[clueIndex], [character, clueIndex]);
@@ -109,15 +118,28 @@ export default function WhoAmIGameScreen() {
       setCurrentStreak(nextStreak);
       setBestStreak(best => Math.max(best, nextStreak));
       setAnswers(current => [...current, { questionId: character.id, isCorrect: true }]);
+      setSessionAnswers(current => [...current, {
+        itemId: character.id,
+        timeMs: 0,
+        text: guess.trim(),
+        clueNumber: clueIndex + 1,
+      }]);
       setResult('correct');
     } else {
       playWrong();
       setCurrentStreak(0);
       const nextAttempts = attemptsLeft - 1;
       setAttemptsLeft(nextAttempts);
+      const lastGuess = guess.trim();
       setGuess('');
       if (nextAttempts === 0) {
         setAnswers(current => [...current, { questionId: character.id, isCorrect: false }]);
+        setSessionAnswers(current => [...current, {
+          itemId: character.id,
+          timeMs: 0,
+          text: lastGuess,
+          clueNumber: clueIndex + 1,
+        }]);
         setResult('missed');
       } else {
         setClueIndex(index => Math.min(index + 1, character.clues.length - 1));
@@ -151,7 +173,7 @@ export default function WhoAmIGameScreen() {
       xpEarned: rewards.xpEarned,
       challengeId,
     }));
-    submitChallengeScore(score, correctCount, characters.length, challengeId);
+    void submitBackendSession(sessionAnswers, challengeId);
     setEarnedXp(rewards.xpEarned);
     setFinished(true);
   };
@@ -183,9 +205,11 @@ export default function WhoAmIGameScreen() {
     setCurrentStreak(0);
     setBestStreak(0);
     setAnswers([]);
+    setSessionAnswers([]);
     setFinished(false);
     setEarnedXp(0);
     resultsProcessed.current = false;
+    void beginSession({ mode: 'ranked', challengeId });
   };
 
   if (finished) {

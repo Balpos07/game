@@ -13,6 +13,7 @@ import {
   type CommunityGameMode,
   type CommunityPrompt,
 } from '@/data/community-games';
+import type { SessionAnswer } from '@/lib/api';
 import type { RoundAnswer } from '@/lib/playerProgress';
 
 type Result = { correct: boolean; message: string } | null;
@@ -38,6 +39,7 @@ export function CommunityGameScreen({
   const [score, setScore] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
   const [answers, setAnswers] = useState<RoundAnswer[]>([]);
+  const [sessionAnswers, setSessionAnswers] = useState<SessionAnswer[]>([]);
   const [finished, setFinished] = useState(false);
   const [earnedXp, setEarnedXp] = useState(0);
   const [timeLeft, setTimeLeft] = useState(config.duration ?? 0);
@@ -46,6 +48,10 @@ export function CommunityGameScreen({
   const { playClick, playCorrect, playWrong } = useSoundEffects();
   const progress = useGameProgress({ gameId: mode, title: config.title, category: config.category });
   const prompt = prompts[index];
+
+  useEffect(() => {
+    if (progress.ready) void progress.beginSession({ mode: 'ranked', challengeId });
+  }, [challengeId, progress.beginSession, progress.ready]);
 
   const resolve = useCallback((correct: boolean, message: string) => {
     if (!prompt || resultLocked.current) return;
@@ -58,6 +64,11 @@ export function CommunityGameScreen({
       playWrong();
     }
     setAnswers(current => [...current, { questionId: prompt.id, isCorrect: correct }]);
+    setSessionAnswers(current => [...current, {
+      itemId: prompt.id,
+      timeMs: config.duration ? Math.max(0, (config.duration - timeLeftRef.current) * 1000) : 0,
+      ...(answer.trim() ? { text: answer.trim() } : {}),
+    }]);
     setResult({ correct, message });
   }, [config.interaction, playCorrect, playWrong, prompt]);
 
@@ -94,7 +105,7 @@ export function CommunityGameScreen({
   const advance = () => {
     playClick();
     if (index + 1 >= prompts.length) {
-      const xp = progress.saveScoredResult({ score, correctAnswers: correctCount, totalQuestions: prompts.length, bestStreak: 0, answers, challengeId });
+      const xp = progress.saveScoredResult({ score, correctAnswers: correctCount, totalQuestions: prompts.length, bestStreak: 0, answers, challengeId, sessionAnswers });
       setEarnedXp(xp);
       setFinished(true);
       return;
@@ -115,10 +126,12 @@ export function CommunityGameScreen({
     setScore(0);
     setCorrectCount(0);
     setAnswers([]);
+    setSessionAnswers([]);
     setFinished(false);
     setEarnedXp(0);
     timeLeftRef.current = config.duration ?? 0;
     setTimeLeft(config.duration ?? 0);
+    void progress.beginSession({ mode: 'ranked', challengeId });
   };
 
   if (challengeId && (!itemIds?.length || prompts.length !== itemIds.length)) {

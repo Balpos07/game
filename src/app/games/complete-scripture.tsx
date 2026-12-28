@@ -15,6 +15,7 @@ import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { SCRIPTURE_COMPLETIONS, type ScriptureCompletion } from '@/data/complete-scripture';
 import { useGameProgress } from '@/hooks/useGameProgress';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
+import type { SessionAnswer } from '@/lib/api';
 import type { RoundAnswer } from '@/lib/playerProgress';
 
 const ROUND_SIZE = 5;
@@ -52,17 +53,22 @@ export default function CompleteScriptureScreen() {
   const [currentStreak, setCurrentStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
   const [answers, setAnswers] = useState<RoundAnswer[]>([]);
+  const [sessionAnswers, setSessionAnswers] = useState<SessionAnswer[]>([]);
   const [finished, setFinished] = useState(false);
   const [earnedXp, setEarnedXp] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
   const answerRef = useRef<ChoiceResult>(null);
   const timeLeftRef = useRef(ROUND_SECONDS);
   const { playClick, playCorrect, playWrong } = useSoundEffects();
-  const { ready, challengeScoreSync, saveScoredResult, resetRecordGuard } = useGameProgress({
+  const { ready, challengeScoreSync, beginSession, saveScoredResult, resetRecordGuard } = useGameProgress({
     gameId: 'complete-scripture',
     title: 'Complete the Scripture',
     category: 'bible',
   });
+
+  useEffect(() => {
+    if (ready) void beginSession({ mode: 'ranked', challengeId });
+  }, [beginSession, challengeId, ready]);
   const verse = verses[questionIndex];
 
   const submitAnswer = useCallback((selected: number | null, timedOut = false) => {
@@ -86,6 +92,11 @@ export default function CompleteScriptureScreen() {
     }
 
     setAnswers(current => [...current, { questionId: currentVerse.id, isCorrect: correct }]);
+    setSessionAnswers(current => [...current, {
+      itemId: currentVerse.id,
+      timeMs: Math.max(0, (ROUND_SECONDS - timeLeftRef.current) * 1000),
+      ...(selected !== null ? { choiceIndex: selected } : {}),
+    }]);
   }, [currentStreak, playCorrect, playWrong, questionIndex, verses]);
 
   useEffect(() => {
@@ -114,6 +125,7 @@ export default function CompleteScriptureScreen() {
         bestStreak,
         answers,
         challengeId,
+        sessionAnswers,
       });
       setEarnedXp(xp);
       setSaveError(null);
@@ -150,9 +162,11 @@ export default function CompleteScriptureScreen() {
     setCurrentStreak(0);
     setBestStreak(0);
     setAnswers([]);
+    setSessionAnswers([]);
     setFinished(false);
     setEarnedXp(0);
     setSaveError(null);
+    void beginSession({ mode: 'ranked', challengeId });
   };
 
   if (finished) {

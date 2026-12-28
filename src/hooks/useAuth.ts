@@ -5,6 +5,7 @@ import {
   apiRequest,
   clearAuth,
   ensureGuestSession,
+  getMe,
   getStoredAccessToken,
   offlineProgressFromLocal,
   saveAuthResult,
@@ -28,7 +29,7 @@ export function useAuth() {
       try {
         const accessToken = await getStoredAccessToken();
         if (accessToken) {
-          const result = await apiRequest<{ user: ApiUser }>('/me');
+          const result = await getMe();
           if (mounted) setUser({ ...result.user, uid: result.user.id, isAnonymous: false });
         } else {
           await ensureGuestSession();
@@ -36,6 +37,7 @@ export function useAuth() {
         }
       } catch (authError) {
         if (mounted) setUser(null);
+        void ensureGuestSession().catch(() => {});
         console.warn('Could not restore the backend session:', authError);
       } finally {
         if (mounted) setLoading(false);

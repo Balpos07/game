@@ -15,6 +15,7 @@ import { COLORS, SHADOWS, SPACING } from '@/constants/theme';
 import { BIBLE_BLUFF_PROMPTS, type BibleBluffPrompt } from '@/data/bible-or-bluff';
 import { useGameProgress } from '@/hooks/useGameProgress';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
+import type { SessionAnswer } from '@/lib/api';
 import type { RoundAnswer } from '@/lib/playerProgress';
 
 const ROUND_SIZE = 5;
@@ -52,17 +53,22 @@ export default function BibleOrBluffScreen() {
   const [currentStreak, setCurrentStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
   const [answers, setAnswers] = useState<RoundAnswer[]>([]);
+  const [sessionAnswers, setSessionAnswers] = useState<SessionAnswer[]>([]);
   const [finished, setFinished] = useState(false);
   const [earnedXp, setEarnedXp] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
   const answerRef = useRef(result);
   const timeLeftRef = useRef(ROUND_SECONDS);
   const { playClick, playCorrect, playWrong } = useSoundEffects();
-  const { ready, challengeScoreSync, saveScoredResult, resetRecordGuard } = useGameProgress({
+  const { ready, challengeScoreSync, beginSession, saveScoredResult, resetRecordGuard } = useGameProgress({
     gameId: 'bible-or-bluff',
     title: 'Bible or Bluff?',
     category: 'bible',
   });
+
+  useEffect(() => {
+    if (ready) void beginSession({ mode: 'ranked', challengeId });
+  }, [beginSession, challengeId, ready]);
 
   const prompt = prompts[questionIndex];
 
@@ -88,6 +94,11 @@ export default function BibleOrBluffScreen() {
     }
 
     setAnswers(current => [...current, { questionId: currentPrompt.id, isCorrect: correct }]);
+    setSessionAnswers(current => [...current, {
+      itemId: currentPrompt.id,
+      timeMs: Math.max(0, (ROUND_SECONDS - timeLeftRef.current) * 1000),
+      ...(selected !== null ? { choiceIndex: selected ? 0 : 1 } : {}),
+    }]);
   }, [currentStreak, playCorrect, playWrong, prompts, questionIndex]);
 
   useEffect(() => {
@@ -116,6 +127,7 @@ export default function BibleOrBluffScreen() {
         bestStreak,
         answers,
         challengeId,
+        sessionAnswers,
       });
       setEarnedXp(xp);
       setSaveError(null);
@@ -151,9 +163,11 @@ export default function BibleOrBluffScreen() {
     setCurrentStreak(0);
     setBestStreak(0);
     setAnswers([]);
+    setSessionAnswers([]);
     setFinished(false);
     setEarnedXp(0);
     setSaveError(null);
+    void beginSession({ mode: 'ranked', challengeId });
   };
 
   if (finished) {
