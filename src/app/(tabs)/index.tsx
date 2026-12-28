@@ -11,7 +11,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '@/components/AppText';
 import { useRouter } from 'expo-router';
-import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import {
   ArrowUpRight,
   BookOpen,
@@ -36,7 +35,7 @@ import { usePlayerProgress } from '@/hooks/usePlayerProgress';
 import { useQuestionBank } from '@/hooks/useQuestionBank';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
 import { XP_PER_LEVEL } from '@/lib/playerProgress';
-import { getFirebaseDb } from '@/lib/firebase';
+import { getLeaderboard } from '@/lib/api';
 import { storage } from '@/lib/storage';
 import { useQuizStore } from '@/store/useQuizStore';
 
@@ -110,37 +109,30 @@ export default function PlayScreen() {
   };
 
   useEffect(() => {
-    const db = getFirebaseDb();
-    if (!db) {
-      setLeaderboardLoading(false);
-      setLeaderboardError('Connect to Firebase to see the live leaderboard.');
-      return undefined;
-    }
-
-    return onSnapshot(
-      query(collection(db, 'leaderboard'), orderBy('score', 'desc'), limit(10)),
-      snapshot => {
-        const bestByPlayer = new Map<string, LeaderboardPreview>();
-        snapshot.docs.forEach(document => {
-          const data = document.data();
-          const playerId = typeof data.uid === 'string' ? data.uid : document.id;
-          const entry = {
-            id: playerId,
-            name: typeof data.name === 'string' ? data.name : 'Player',
-            score: typeof data.score === 'number' ? data.score : 0,
-          };
-          if (!bestByPlayer.has(playerId)) bestByPlayer.set(playerId, entry);
-        });
-        setLeaders([...bestByPlayer.values()].slice(0, 3));
+    let active = true;
+    setLeaderboardLoading(true);
+    setLeaderboardError(null);
+    getLeaderboard('trivia-sprint', 'day', 3)
+      .then(response => {
+        if (!active) return;
+        setLeaders(response.entries.slice(0, 3).map(entry => ({
+          id: `${entry.rank}-${entry.displayName}`,
+          name: entry.displayName,
+          score: entry.score,
+        })));
         setLeaderboardError(null);
-        setLeaderboardLoading(false);
-      },
-      error => {
+      })
+      .catch(error => {
         console.warn('Home leaderboard preview error:', error);
+        if (!active) return;
         setLeaderboardError('Leaderboard preview is unavailable right now.');
-        setLeaderboardLoading(false);
-      },
-    );
+      })
+      .finally(() => {
+        if (active) setLeaderboardLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [leaderboardRetryKey]);
 
   const playGame = (gameId: string) => {

@@ -8,7 +8,19 @@ import {
 import { storage } from '@/lib/storage';
 import { ensureGuestSession, getGuestProgress, getProfile, type ApiProgress } from '@/lib/api';
 
-function applyApiProgress(local: PlayerProgress, api: ApiProgress): PlayerProgress {
+function applyApiProgress(
+  local: PlayerProgress,
+  api: ApiProgress,
+  extra?: { personalBests?: Record<string, number>; avatarRef?: string },
+): PlayerProgress {
+  const mergedBests = { ...local.personalBests };
+  if (extra?.personalBests) {
+    for (const [gameId, best] of Object.entries(extra.personalBests)) {
+      if (typeof best === 'number' && Number.isFinite(best)) {
+        mergedBests[gameId] = Math.max(mergedBests[gameId] ?? 0, best);
+      }
+    }
+  }
   return {
     ...local,
     xp: api.xp,
@@ -16,6 +28,8 @@ function applyApiProgress(local: PlayerProgress, api: ApiProgress): PlayerProgre
     currentDailyStreak: api.currentStreak,
     bestStreak: Math.max(local.bestStreak, api.longestStreak),
     lastPlayedDate: api.lastPlayedDay ?? local.lastPlayedDate,
+    personalBests: mergedBests,
+    ...(extra?.avatarRef ? { avatar: extra.avatarRef } : {}),
   };
 }
 
@@ -58,7 +72,10 @@ export function usePlayerProgress(uid: string | null, authLoading: boolean) {
         if (uid) {
           const profile = await getProfile();
           if (cancelled) return;
-          const accountProgress = applyApiProgress(local, profile.progress);
+          const accountProgress = applyApiProgress(local, profile.progress, {
+            personalBests: profile.personalBests,
+            avatarRef: profile.user.avatarRef,
+          });
           setProgress(accountProgress);
           setProgressOwner(uid);
         } else {

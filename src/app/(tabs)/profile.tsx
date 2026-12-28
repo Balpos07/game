@@ -38,6 +38,7 @@ import {
 } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING, TABULAR_NUMS } from '@/constants/theme';
 import { ConfirmModal, GameIcon, SettingsModal } from '@/components/ui';
+import { updateProfile } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
@@ -82,6 +83,11 @@ export default function ProfileScreen() {
   const [historyReviewEntry, setHistoryReviewEntry] = useState<GameHistoryEntry | null>(null);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [signOutConfirmVisible, setSignOutConfirmVisible] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [savingName, setSavingName] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [savedDisplayName, setSavedDisplayName] = useState<string | null>(null);
 
   const currentLevel = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
   const currentLevelXp = progress.xp % XP_PER_LEVEL;
@@ -124,10 +130,39 @@ export default function ProfileScreen() {
       await AsyncStorage.removeItem(PROFILE_AVATAR_STORAGE_KEY);
       setUploadedAvatarUri(null);
       setProgress((prev: PlayerProgress) => ({ ...prev, avatar: newAvatar }));
+      if (user && !user.isAnonymous) {
+        void updateProfile({ avatarRef: newAvatar }).catch((err: unknown) => {
+          console.warn('Could not sync avatar to backend:', err);
+        });
+      }
       setAvatarPickerVisible(false);
     } catch (error: unknown) {
       console.error('Could not update profile avatar:', error);
       setAvatarError('Could not update your avatar. Please try again.');
+    }
+  };
+
+  const handleSaveDisplayName = async () => {
+    const trimmed = nameDraft.trim();
+    if (!trimmed) {
+      setNameError('Enter a display name.');
+      return;
+    }
+    if (trimmed.length > 40) {
+      setNameError('Display name must be 40 characters or less.');
+      return;
+    }
+    setSavingName(true);
+    setNameError(null);
+    try {
+      const updated = await updateProfile({ displayName: trimmed });
+      setSavedDisplayName(updated.user.displayName);
+      setEditingName(false);
+      playCorrect();
+    } catch (err: unknown) {
+      setNameError(err instanceof Error ? err.message : 'Could not update display name.');
+    } finally {
+      setSavingName(false);
     }
   };
 
@@ -357,9 +392,59 @@ export default function ProfileScreen() {
             <View style={styles.userInfo}>
               <View style={styles.nameRow}>
                 <Text style={styles.userName} numberOfLines={1}>
-                  {user?.displayName || user?.email?.split('@')[0] || (user ? 'Player' : 'Guest Player')}
+                  {savedDisplayName || user?.displayName || user?.email?.split('@')[0] || (user ? 'Player' : 'Guest Player')}
                 </Text>
+                {user && !user.isAnonymous && !editingName && (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Edit display name"
+                    onPress={() => {
+                      setNameDraft(savedDisplayName || user.displayName || user.email?.split('@')[0] || '');
+                      setNameError(null);
+                      setEditingName(true);
+                    }}
+                    style={styles.editNameBtn}
+                  >
+                    <Text style={styles.editNameBtnText}>Edit</Text>
+                  </TouchableOpacity>
+                )}
               </View>
+              {editingName && user && !user.isAnonymous && (
+                <View style={styles.editNameRow}>
+                  <TextInput
+                    accessibilityLabel="Display name"
+                    value={nameDraft}
+                    onChangeText={setNameDraft}
+                    maxLength={40}
+                    placeholder="Your display name"
+                    placeholderTextColor={COLORS.grayLight}
+                    style={styles.editNameInput}
+                    returnKeyType="done"
+                    onSubmitEditing={() => { void handleSaveDisplayName(); }}
+                  />
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.editNameSaveBtn}
+                    disabled={savingName}
+                    onPress={() => { void handleSaveDisplayName(); }}
+                  >
+                    {savingName
+                      ? <ActivityIndicator size="small" color={COLORS.white} />
+                      : <Text style={styles.editNameSaveText}>Save</Text>}
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.editNameCancelBtn}
+                    onPress={() => {
+                      setEditingName(false);
+                      setNameError(null);
+                    }}
+                  >
+                    <Text style={styles.editNameCancelText}>Cancel</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              {nameError && <Text accessibilityRole="alert" style={styles.editNameError}>{nameError}</Text>}
               <Text style={styles.userRole} numberOfLines={1}>
                 {user ? (user.isAnonymous ? 'Guest Account' : user.email) : 'Offline Guest'}
               </Text>
@@ -1106,6 +1191,68 @@ const styles = StyleSheet.create({
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
+  },
+  editNameBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: COLORS.background,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  editNameBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
+  },
+  editNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
+  },
+  editNameInput: {
+    flex: 1,
+    minWidth: 110,
+    height: 36,
+    backgroundColor: COLORS.background,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    fontSize: 13,
+    color: COLORS.dark,
+  },
+  editNameSaveBtn: {
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editNameSaveText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+  editNameCancelBtn: {
+    height: 36,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editNameCancelText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.gray,
+  },
+  editNameError: {
+    fontSize: 11,
+    color: COLORS.redDark,
+    marginTop: 4,
   },
   userName: {
     fontSize: 20,

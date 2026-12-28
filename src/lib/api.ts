@@ -106,6 +106,184 @@ export type SubmitSessionResult = {
   };
 };
 
+export type BackendGameId =
+  | 'trivia-sprint'
+  | 'is-it-biblical'
+  | 'bible-or-bluff'
+  | 'complete-scripture'
+  | 'who-am-i'
+  | 'bible-a-z'
+  | 'no-yes-or-no'
+  | 'explain-in-30'
+  | 'what-would-you-do'
+  | 'ten-second-debate';
+
+export const BACKEND_GAME_IDS: readonly BackendGameId[] = [
+  'trivia-sprint',
+  'is-it-biblical',
+  'bible-or-bluff',
+  'complete-scripture',
+  'who-am-i',
+  'bible-a-z',
+  'no-yes-or-no',
+  'explain-in-30',
+  'what-would-you-do',
+  'ten-second-debate',
+];
+
+export function isBackendGameId(id: string): id is BackendGameId {
+  return BACKEND_GAME_IDS.includes(id as BackendGameId);
+}
+
+export type ProfileResponse = {
+  user: ApiUser;
+  progress: ApiProgress;
+  personalBests: Record<string, number>;
+  xpIntoLevel: number;
+  xpPerLevel: number;
+};
+
+export type UpdateProfileInput = {
+  displayName?: string;
+  avatarRef?: string;
+};
+
+export type LeaderboardPeriod = 'day' | 'week' | 'month';
+
+export type LeaderboardEntry = {
+  rank: number;
+  displayName: string;
+  avatarRef?: string;
+  score: number;
+  correctAnswers?: number;
+  hardExpertCorrect?: number;
+  gatesPassed?: number;
+  totalResponseTimeMs: number;
+  day: string;
+  isMe: boolean;
+};
+
+export type LeaderboardResponse = {
+  gameId: BackendGameId;
+  period: LeaderboardPeriod;
+  from: string;
+  to: string;
+  generatedAt: string;
+  entries: LeaderboardEntry[];
+  me: LeaderboardEntry | null;
+};
+
+export type ChallengeSettingsInput = {
+  itemsPerRound?: number;
+  difficulty?: 'mixed' | 'easy' | 'medium' | 'hard' | 'expert';
+  category?: 'nigerian_culture' | 'history' | 'technology' | 'geography' | 'world_capitals' | 'landmarks';
+  timeLimitSec?: 10 | 15 | 20 | 30;
+  maxPlayers?: number;
+};
+
+export type ChallengeSettingsOut = {
+  itemsPerRound: number;
+  difficulty: 'mixed' | 'easy' | 'medium' | 'hard' | 'expert';
+  category?: string;
+  timeLimitSec: number;
+  maxPlayers: number;
+};
+
+export type ChallengeSummary = {
+  challengeId: string;
+  code: string;
+  shareUrl?: string;
+  gameId: BackendGameId;
+  status: 'open' | 'completed' | 'expired';
+  settings: ChallengeSettingsOut;
+  createdAt: string;
+  expiresAt: string;
+  completedAt?: string;
+  memberCount: number;
+  maxPlayers: number;
+  itemCount: number;
+  isOwner: boolean;
+  hasPlayed: boolean;
+  rematchOf?: string;
+};
+
+export type JoinChallengeResponse = ChallengeSummary & { joined: boolean };
+
+export type ChallengeMember = {
+  displayName: string;
+  avatarRef?: string;
+  isMe: boolean;
+};
+
+export type ChallengeHistoryItem = {
+  challengeId: string;
+  code?: string;
+  gameId: BackendGameId;
+  status: 'open' | 'completed' | 'expired';
+  outcome: 'won' | 'lost' | 'draw' | 'waiting' | 'pending' | 'expired';
+  createdAt: string;
+  expiresAt: string;
+  completedAt?: string;
+  memberCount: number;
+  players: ChallengeMember[];
+  mine: {
+    score: number;
+    correctAnswers: number;
+    accuracy: number;
+    rank: number;
+  } | null;
+  winner: ChallengeMember | null;
+  settings: ChallengeSettingsOut;
+};
+
+export type ChallengeHistoryResponse = {
+  items: ChallengeHistoryItem[];
+  nextCursor: string | null;
+};
+
+export type ChallengePreview = {
+  gameId: BackendGameId;
+  status: 'open' | 'completed' | 'expired';
+  creator: ChallengeMember;
+  memberCount: number;
+  maxPlayers: number;
+  settings: ChallengeSettingsOut;
+  expiresAt: string;
+  isMember: boolean;
+  joinable: boolean;
+};
+
+export type ChallengeScoreEntry = {
+  rank: number;
+  displayName: string;
+  avatarRef?: string;
+  score: number;
+  correctAnswers: number;
+  accuracy: number;
+  totalResponseTimeMs: number;
+  submittedAt: string;
+  isMe: boolean;
+  isWinner: boolean;
+};
+
+export type ChallengeScoresResponse = ChallengeSummary & {
+  outcome: 'won' | 'lost' | 'draw' | 'waiting' | 'pending' | 'expired';
+  result: {
+    winner: ChallengeMember | null;
+    decidedBy: 'score' | 'accuracy' | 'time' | 'draw';
+  } | null;
+  entries: ChallengeScoreEntry[];
+  pending: ChallengeMember[];
+  rematch: { challengeId: string; code: string } | null;
+};
+
+export type ReportReason = 'wrong_answer' | 'typo' | 'offensive' | 'other';
+
+export type ReportResult = {
+  reportId: string;
+  itemSentToReview: boolean;
+};
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -191,9 +369,13 @@ export async function apiRequest<T>(
   if (response.ok) return readJson(response) as Promise<T>;
 
   const body = await readJson(response) as { code?: string; message?: string | string[] } | null;
-  if (response.status === 401 && accessToken && options.retryAuth !== false) {
+  if (response.status === 401 && accessToken && options.retryAuth !== false && body?.code !== 'INVALID_REFRESH_TOKEN') {
     const refreshed = await refreshTokens();
     if (refreshed) return apiRequest<T>(path, init, { ...options, retryAuth: false });
+  }
+  if (response.status === 403 && body?.code === 'ACCOUNT_SUSPENDED') {
+    await storage.removeItem(ACCESS_TOKEN_KEY);
+    await storage.removeItem(REFRESH_TOKEN_KEY);
   }
   const message = Array.isArray(body?.message) ? body.message.join(', ') : body?.message;
   throw new ApiError(message || 'The backend request failed.', response.status, body?.code);
@@ -273,11 +455,78 @@ export function getMe() {
 }
 
 export function getProfile() {
-  return apiRequest<{ progress: ApiProgress }>('/profile');
+  return apiRequest<ProfileResponse>('/profile');
+}
+
+export function updateProfile(input: UpdateProfileInput) {
+  return apiRequest<ProfileResponse>('/profile', {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
 }
 
 export function getGuestProgress() {
   return apiRequest<{ progress: ApiProgress }>('/guest/progress');
+}
+
+export function getLeaderboard(
+  gameId: BackendGameId,
+  period: LeaderboardPeriod = 'day',
+  limit = 50,
+) {
+  const params = new URLSearchParams({
+    gameId,
+    period,
+    limit: String(Math.max(1, Math.min(100, limit))),
+  });
+  return apiRequest<LeaderboardResponse>(`/leaderboard?${params.toString()}`);
+}
+
+export function createChallenge(gameId: BackendGameId, settings?: ChallengeSettingsInput) {
+  return apiRequest<ChallengeSummary>('/challenges', {
+    method: 'POST',
+    body: JSON.stringify(settings ? { gameId, settings } : { gameId }),
+  });
+}
+
+export function listChallenges(limit = 20, cursor?: string) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (cursor) params.set('cursor', cursor);
+  return apiRequest<ChallengeHistoryResponse>(`/challenges?${params.toString()}`);
+}
+
+export function previewChallenge(code: string) {
+  const cleanCode = code.replace(/[\s-]/g, '');
+  return apiRequest<ChallengePreview>(`/challenges/preview/${encodeURIComponent(cleanCode)}`);
+}
+
+export function joinChallenge(code: string) {
+  const cleanCode = code.replace(/[\s-]/g, '');
+  return apiRequest<JoinChallengeResponse>('/challenges/join', {
+    method: 'POST',
+    body: JSON.stringify({ code: cleanCode }),
+  });
+}
+
+export function getChallengeScores(challengeId: string) {
+  return apiRequest<ChallengeScoresResponse>(`/challenges/${encodeURIComponent(challengeId)}/scores`);
+}
+
+export function rematchChallenge(challengeId: string) {
+  return apiRequest<JoinChallengeResponse>(`/challenges/${encodeURIComponent(challengeId)}/rematch`, {
+    method: 'POST',
+  });
+}
+
+export function reportItem(itemId: string, reason: ReportReason, note?: string) {
+  return apiRequest<ReportResult>('/reports', {
+    method: 'POST',
+    body: JSON.stringify(note ? { itemId, reason, note } : { itemId, reason }),
+  });
+}
+
+export function healthCheck() {
+  return apiRequest<{ status?: string }>('/healthz', {}, { allowGuest: false, retryAuth: false });
 }
 
 export async function getStoredAccessToken(): Promise<string | null> {

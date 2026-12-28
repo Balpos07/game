@@ -13,10 +13,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '@/components/AppText';
 import { ArrowLeft, RotateCcw, Share2, Swords, Trophy } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { collection, onSnapshot } from 'firebase/firestore';
 import { COLORS, SHADOWS, SPACING, TABULAR_NUMS } from '@/constants/theme';
 import { ConfirmModal, GameButton, ResultsCelebration } from '@/components/ui';
-import { getFirebaseDb } from '@/lib/firebase';
+import { getChallengeScores, type ChallengeScoreEntry } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import type { ChallengeScoreSync } from '@/hooks/useGameProgress';
 
@@ -111,54 +110,60 @@ type GameSummaryProps = {
 
 export function ChallengeResultsPanel({
   challengeId,
-  userId,
   submissionMessage,
   submissionError,
 }: {
   challengeId: string;
-  userId: string;
+  userId?: string;
   submissionMessage?: string | null;
   submissionError?: boolean;
 }) {
-  const [scores, setScores] = useState<{ uid: string; name: string; score: number }[]>([]);
+  const [scores, setScores] = useState<ChallengeScoreEntry[]>([]);
+  const [code, setCode] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const db = getFirebaseDb();
-    if (!db) {
-      setError('Challenge comparison is unavailable because Firebase is not configured.');
-      setLoading(false);
-      return undefined;
-    }
-
-    return onSnapshot(
-      collection(db, 'challenges', challengeId, 'scores'),
-      snapshot => {
-        const entries = snapshot.docs.map(document => {
-          const data = document.data();
-          return {
-            uid: document.id,
-            name: typeof data.name === 'string' ? data.name : 'Player',
-            score: typeof data.score === 'number' ? data.score : 0,
-          };
-        }).sort((left, right) => right.score - left.score);
-        setScores(entries);
+    let active = true;
+    const loadScores = async () => {
+      try {
+        const result = await getChallengeScores(challengeId);
+        if (!active) return;
+        setScores(result.entries);
+        setCode(result.code);
+        setOutcome(result.outcome);
         setError(null);
-        setLoading(false);
-      },
-      snapshotError => {
-        console.warn('Friend challenge comparison error:', snapshotError);
-        setError('Could not load scores for this friend challenge.');
-        setLoading(false);
-      },
-    );
+      } catch (fetchError) {
+        console.warn('Friend challenge comparison error:', fetchError);
+        if (!active) return;
+        setError(fetchError instanceof Error
+          ? fetchError.message
+          : 'Could not load scores for this friend challenge.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    void loadScores();
+    const interval = setInterval(() => {
+      void loadScores();
+    }, 12000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, [challengeId]);
 
   return (
     <View style={styles.challengeCard}>
       <Text style={styles.challengeTitle}>Friend challenge</Text>
-      <Text style={styles.challengeCode}>CODE {challengeId.toUpperCase()}</Text>
+      {code && <Text style={styles.challengeCode}>CODE {code}</Text>}
+      {outcome && (
+        <Text style={styles.challengeStatus}>
+          Status: {outcome.charAt(0).toUpperCase() + outcome.slice(1)}
+        </Text>
+      )}
       {submissionMessage && (
         <Text
           accessibilityRole={submissionError ? 'alert' : undefined}
@@ -175,10 +180,11 @@ export function ChallengeResultsPanel({
       ) : error ? (
         <Text accessibilityRole="alert" style={styles.challengeError}>{error}</Text>
       ) : scores.length > 0 ? scores.map((entry, index) => (
-        <View key={entry.uid} style={styles.challengeScoreRow}>
-          <Text style={styles.challengeRank}>#{index + 1}</Text>
+        <View key={`${entry.rank}-${entry.displayName}-${index}`} style={styles.challengeScoreRow}>
+          <Text style={styles.challengeRank}>#{entry.rank}</Text>
           <Text style={styles.challengePlayer} numberOfLines={1}>
-            {entry.uid === userId ? 'You' : entry.name}
+            {entry.isMe ? 'You' : entry.displayName}
+            {entry.isWinner ? ' · Winner' : ''}
           </Text>
           <Text style={styles.challengeScore}>{entry.score.toLocaleString()}</Text>
         </View>
