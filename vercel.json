@@ -7,6 +7,10 @@
     {
       "source": "/api/unpack/:path*",
       "destination": "https://unpack-api.onrender.com/:path*"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ]
 }
