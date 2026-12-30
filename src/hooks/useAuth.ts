@@ -1,50 +1,57 @@
 import { useEffect, useState } from 'react';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { Platform } from 'react-native';
+import { create } from 'zustand';
 import {
   apiRequest,
   clearAuth,
   ensureGuestSession,
   getMe,
   getStoredAccessToken,
-  offlineProgressFromLocal,
   saveAuthResult,
   type ApiAuthResult,
   type ApiUser,
   ApiError,
 } from '@/lib/api';
-import { PLAYER_PROGRESS_KEY, parsePlayerProgress } from '@/lib/playerProgress';
-import { storage } from '@/lib/storage';
 
 export type AppUser = ApiUser & { uid: string; isAnonymous: boolean };
 
+/** Shared by every screen, so signing in or out on one is seen by all of them. */
+const useAuthStore = create<{ user: AppUser | null; loading: boolean }>(() => ({ user: null, loading: true }));
+const setUser = (user: AppUser | null) => useAuthStore.setState({ user });
+
+/** Shows a changed name or avatar on every screen. */
+export const applyUserUpdate = (user: ApiUser) => setUser({ ...user, uid: user.id, isAnonymous: false });
+
+let restoring: Promise<void> | null = null;
+
+/** Restores the saved sign-in, once per app start. */
+function restoreSession(): Promise<void> {
+  restoring ??= (async () => {
+    try {
+      const accessToken = await getStoredAccessToken();
+      if (accessToken) {
+        const result = await getMe();
+        setUser({ ...result.user, uid: result.user.id, isAnonymous: false });
+      } else {
+        await ensureGuestSession();
+      }
+    } catch (authError) {
+      void ensureGuestSession().catch(() => {});
+      console.warn('Could not restore the backend session:', authError);
+    } finally {
+      useAuthStore.setState({ loading: false });
+    }
+  })();
+  return restoring;
+}
+
 export function useAuth() {
-  const [user, setUser] = useState<AppUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const user = useAuthStore(state => state.user);
+  const loading = useAuthStore(state => state.loading);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      try {
-        const accessToken = await getStoredAccessToken();
-        if (accessToken) {
-          const result = await getMe();
-          if (mounted) setUser({ ...result.user, uid: result.user.id, isAnonymous: false });
-        } else {
-          await ensureGuestSession();
-          if (mounted) setUser(null);
-        }
-      } catch (authError) {
-        if (mounted) setUser(null);
-        void ensureGuestSession().catch(() => {});
-        console.warn('Could not restore the backend session:', authError);
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    })();
-    return () => { mounted = false; };
-  }, []);
+  useEffect(() => { void restoreSession(); }, []);
 
   const loginWithGoogle = async () => {
     if (Platform.OS === 'web') {
@@ -103,13 +110,9 @@ export function useAuth() {
     try {
       setError(null);
       const guestToken = await ensureGuestSession();
-      const saved = await storage.getItem(PLAYER_PROGRESS_KEY);
-      const offlineProgress = saved
-        ? offlineProgressFromLocal(parsePlayerProgress(JSON.parse(saved)))
-        : undefined;
       const result = await apiRequest<ApiAuthResult>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email: email.trim().toLowerCase(), password, guestToken, offlineProgress }),
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password, guestToken }),
       }, { allowGuest: false });
       await saveAuthResult(result);
       setUser({ ...result.user, uid: result.user.id, isAnonymous: false });
@@ -138,14 +141,10 @@ export function useAuth() {
     try {
       setError(null);
       const guestToken = await ensureGuestSession();
-      const saved = await storage.getItem(PLAYER_PROGRESS_KEY);
-      const offlineProgress = saved
-        ? offlineProgressFromLocal(parsePlayerProgress(JSON.parse(saved)))
-        : undefined;
       const displayName = email.split('@')[0].slice(0, 40);
       const result = await apiRequest<ApiAuthResult>('/auth/register', {
         method: 'POST',
-        body: JSON.stringify({ email: email.trim().toLowerCase(), password, displayName, guestToken, offlineProgress }),
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password, displayName, guestToken }),
       }, { allowGuest: false });
       await saveAuthResult(result);
       setUser({ ...result.user, uid: result.user.id, isAnonymous: false });

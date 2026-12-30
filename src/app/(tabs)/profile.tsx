@@ -13,7 +13,6 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Text, TextInput } from '@/components/AppText';
@@ -33,27 +32,21 @@ import {
   Mail,
   ShieldAlert,
   ImagePlus,
-  RotateCcw,
   Settings,
 } from 'lucide-react-native';
 import { COLORS, SHADOWS, SPACING, TABULAR_NUMS } from '@/constants/theme';
 import { ConfirmModal, GameIcon, SettingsModal } from '@/components/ui';
-import { updateProfile } from '@/lib/api';
-import { useAuth } from '@/hooks/useAuth';
+import { updateProfile, updateProfilePhoto } from '@/lib/api';
+import { applyUserUpdate, useAuth } from '@/hooks/useAuth';
 import { usePlayerProgress } from '@/hooks/usePlayerProgress';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
-import { DEFAULT_TRIVIA_QUESTIONS } from '@/data/questions';
 import {
   XP_PER_LEVEL,
   PLAYER_AVATARS,
   type GameHistoryEntry,
-  type PlayerProgress,
 } from '@/lib/playerProgress';
 import { TRIVIA_LOCATIONS } from '@/lib/gameContent';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useQuizStore } from '@/store/useQuizStore';
-
-const PROFILE_AVATAR_STORAGE_KEY = 'trivia-quest-profile-avatar';
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -62,9 +55,7 @@ export default function ProfileScreen() {
   const isCompact = width < 420;
   const { account } = useLocalSearchParams<{ account?: string }>();
   const { user, loading: authLoading, loginWithEmail, signUpWithEmail, loginWithGoogle, loginAnonymously, logout, error: authError } = useAuth();
-  const { progress, setProgress, ready, cloudConnected, error: progressSyncError, retrySync } = usePlayerProgress(user?.uid ?? null, authLoading);
-  const questions = DEFAULT_TRIVIA_QUESTIONS;
-  const { startQuiz } = useQuizStore();
+  const { progress, setProgress, ready, loaded, error: progressSyncError, retrySync } = usePlayerProgress(user?.uid ?? null, authLoading);
   const { playClick, playCorrect } = useSoundEffects();
   const isGuest = !user || user.isAnonymous;
 
@@ -75,9 +66,7 @@ export default function ProfileScreen() {
   const [password, setPassword] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [localAuthError, setLocalAuthError] = useState<string | null>(null);
-  const [uploadedAvatarUri, setUploadedAvatarUri] = useState<string | null>(null);
   const [avatarPickerVisible, setAvatarPickerVisible] = useState(false);
-  const [avatarReady, setAvatarReady] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const [historyReviewEntry, setHistoryReviewEntry] = useState<GameHistoryEntry | null>(null);
@@ -87,58 +76,28 @@ export default function ProfileScreen() {
   const [nameDraft, setNameDraft] = useState('');
   const [savingName, setSavingName] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
-  const [savedDisplayName, setSavedDisplayName] = useState<string | null>(null);
 
+  const uploadedAvatarUri = progress.photo;
+  /** Avatars and photos are saved to an account, so they wait until it has loaded. */
+  const avatarReady = loaded && !avatarUploading;
+  const missedQuestions = historyReviewEntry?.missed ?? [];
   const currentLevel = Math.floor(progress.xp / XP_PER_LEVEL) + 1;
   const currentLevelXp = progress.xp % XP_PER_LEVEL;
   const progressRatio = currentLevelXp / XP_PER_LEVEL;
   const unlockedIds = new Set(progress.unlockedAchievementIds);
-  const reviewQuestions = historyReviewEntry?.missedQuestionIds
-    ? questions.filter(question => historyReviewEntry.missedQuestionIds?.includes(question.id))
-    : [];
-  const unavailableReviewQuestionCount = (historyReviewEntry?.missedQuestionIds?.length ?? 0)
-    - reviewQuestions.length;
-
-  const handlePracticeHistoryMisses = () => {
-    if (reviewQuestions.length === 0) return;
-    startQuiz(reviewQuestions);
-    setHistoryReviewEntry(null);
-    router.push('/quiz');
-  };
-
-  useEffect(() => {
-    let isMounted = true;
-    AsyncStorage.getItem(PROFILE_AVATAR_STORAGE_KEY)
-      .then(savedAvatar => {
-        if (isMounted && savedAvatar) setUploadedAvatarUri(savedAvatar);
-      })
-      .catch((error: unknown) => {
-        console.error('Could not load profile photo:', error);
-        if (isMounted) setAvatarError('Your saved profile photo could not be loaded.');
-      })
-      .finally(() => {
-        if (isMounted) setAvatarReady(true);
-      });
-
-    return () => { isMounted = false; };
-  }, []);
-
   const handleSelectAvatar = async (newAvatar: string) => {
     playClick();
     setAvatarError(null);
+    setAvatarUploading(true);
     try {
-      await AsyncStorage.removeItem(PROFILE_AVATAR_STORAGE_KEY);
-      setUploadedAvatarUri(null);
-      setProgress((prev: PlayerProgress) => ({ ...prev, avatar: newAvatar }));
-      if (user && !user.isAnonymous) {
-        void updateProfile({ avatarRef: newAvatar }).catch((err: unknown) => {
-          console.warn('Could not sync avatar to backend:', err);
-        });
-      }
+      const saved = await updateProfile({ avatarRef: newAvatar });
+      setProgress(current => ({ ...current, avatar: saved.user.avatarRef ?? newAvatar, photo: saved.photo }));
       setAvatarPickerVisible(false);
     } catch (error: unknown) {
       console.error('Could not update profile avatar:', error);
       setAvatarError('Could not update your avatar. Please try again.');
+    } finally {
+      setAvatarUploading(false);
     }
   };
 
@@ -156,7 +115,7 @@ export default function ProfileScreen() {
     setNameError(null);
     try {
       const updated = await updateProfile({ displayName: trimmed });
-      setSavedDisplayName(updated.user.displayName);
+      applyUserUpdate(updated.user);
       setEditingName(false);
       playCorrect();
     } catch (err: unknown) {
@@ -194,8 +153,8 @@ export default function ProfileScreen() {
       if (!optimizedImage.base64) throw new Error('The selected photo could not be processed.');
 
       const imageUri = `data:image/jpeg;base64,${optimizedImage.base64}`;
-      await AsyncStorage.setItem(PROFILE_AVATAR_STORAGE_KEY, imageUri);
-      setUploadedAvatarUri(imageUri);
+      const saved = await updateProfilePhoto(imageUri);
+      setProgress(current => ({ ...current, photo: saved.photo }));
       setAvatarPickerVisible(false);
       playCorrect();
     } catch (error: unknown) {
@@ -291,7 +250,7 @@ export default function ProfileScreen() {
       title: 'First Round',
       desc: 'Finish your first game',
       icon: '🎯',
-      unlocked: unlockedIds.has('first-game') || progress.gamesPlayed >= 1,
+      unlocked: unlockedIds.has('first-game'),
     },
     {
       id: 'perfect-round',
@@ -305,7 +264,7 @@ export default function ProfileScreen() {
       title: 'Streak Master',
       desc: 'Get three correct answers in a row',
       icon: '🔥',
-      unlocked: unlockedIds.has('streak-master') || progress.bestStreak >= 3,
+      unlocked: unlockedIds.has('streak-master'),
     },
     {
       id: 'bible-scholar',
@@ -392,14 +351,14 @@ export default function ProfileScreen() {
             <View style={styles.userInfo}>
               <View style={styles.nameRow}>
                 <Text style={styles.userName} numberOfLines={1}>
-                  {savedDisplayName || user?.displayName || user?.email?.split('@')[0] || (user ? 'Player' : 'Guest Player')}
+                  {user?.displayName || user?.email?.split('@')[0] || (user ? 'Player' : 'Guest Player')}
                 </Text>
                 {user && !user.isAnonymous && !editingName && (
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel="Edit display name"
                     onPress={() => {
-                      setNameDraft(savedDisplayName || user.displayName || user.email?.split('@')[0] || '');
+                      setNameDraft(user.displayName || user.email?.split('@')[0] || '');
                       setNameError(null);
                       setEditingName(true);
                     }}
@@ -487,7 +446,7 @@ export default function ProfileScreen() {
           {/* XP Progress Bar */}
           <View style={styles.xpSection}>
             <View style={styles.xpLabelRow}>
-              <Text style={styles.xpCurrentText}>{progress.xp.toLocaleString()} XP</Text>
+              <Text style={styles.xpCurrentText}>{loaded ? progress.xp.toLocaleString() : '–'} XP</Text>
               <Text style={styles.xpNextText}>
                 {currentLevelXp} / {XP_PER_LEVEL} XP to Level {currentLevel + 1}
               </Text>
@@ -504,28 +463,28 @@ export default function ProfileScreen() {
 
           {/* Sync Status Badge */}
           <View style={styles.syncRow}>
-            <Cloud size={14} color={progressSyncError ? COLORS.red : cloudConnected ? '#38785A' : '#71717A'} />
+            <Cloud size={14} color={progressSyncError ? COLORS.red : loaded ? '#38785A' : '#71717A'} />
             <Text
               style={[
                 styles.syncText,
-                { color: progressSyncError ? COLORS.red : cloudConnected ? '#38785A' : '#71717A' },
+                { color: progressSyncError ? COLORS.red : loaded ? '#38785A' : '#71717A' },
               ]}
             >
               {progressSyncError
-                ? 'Cloud sync needs attention'
-                : cloudConnected
-                ? 'Progress synced to the cloud'
-                : user
-                ? 'Syncing progress...'
-                : 'Saved on this device · Sign in to sync across devices'}
+                ? 'Your progress could not be loaded'
+                : loaded
+                ? user
+                  ? 'Progress saved to your account'
+                  : 'Saved as a guest · Create an account to use it on other devices'
+                : 'Loading progress...'}
             </Text>
           </View>
-          {progressSyncError && user && (
+          {progressSyncError && (
             <View accessibilityRole="alert" style={styles.syncErrorBox}>
               <Text style={styles.syncErrorText}>{progressSyncError}</Text>
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityLabel="Retry syncing progress"
+                accessibilityLabel="Retry loading progress"
                 style={styles.syncRetryButton}
                 onPress={retrySync}
               >
@@ -553,16 +512,18 @@ export default function ProfileScreen() {
                 {uploadedAvatarUri ? 'Custom photo' : 'Game avatar'}
               </Text>
               <Text style={styles.avatarEditorDescription}>
-                Add a photo or choose one of the game avatars.
+                {isGuest
+                  ? 'Create an account to add a photo or choose an avatar.'
+                  : 'Add a photo or choose one of the game avatars.'}
               </Text>
-              <View style={styles.avatarEditorActions}>
+              {!isGuest && <View style={styles.avatarEditorActions}>
                 <TouchableOpacity
                   accessibilityRole="button"
                   accessibilityLabel="Upload a profile photo"
-                  accessibilityState={{ disabled: !avatarReady || avatarUploading }}
-                  style={[styles.avatarUploadButton, (!avatarReady || avatarUploading) && styles.disabledButton]}
+                  accessibilityState={{ disabled: !avatarReady }}
+                  style={[styles.avatarUploadButton, (!avatarReady) && styles.disabledButton]}
                   onPress={handleUploadAvatar}
-                  disabled={!avatarReady || avatarUploading}
+                  disabled={!avatarReady}
                 >
                   {avatarUploading ? (
                     <ActivityIndicator size="small" color={COLORS.white} />
@@ -570,23 +531,23 @@ export default function ProfileScreen() {
                     <ImagePlus size={15} color={COLORS.white} />
                   )}
                   <Text style={styles.avatarUploadButtonText}>
-                    {avatarUploading ? 'Preparing…' : 'Upload photo'}
+                    {avatarUploading ? 'Saving…' : 'Upload photo'}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   accessibilityRole="button"
                   accessibilityLabel="Choose a game avatar"
-                  accessibilityState={{ disabled: !avatarReady || avatarUploading }}
-                  style={[styles.avatarPresetButton, (!avatarReady || avatarUploading) && styles.disabledButton]}
+                  accessibilityState={{ disabled: !avatarReady }}
+                  style={[styles.avatarPresetButton, (!avatarReady) && styles.disabledButton]}
                   onPress={() => {
                     setAvatarError(null);
                     setAvatarPickerVisible(true);
                   }}
-                  disabled={!avatarReady || avatarUploading}
+                  disabled={!avatarReady}
                 >
                   <Text style={styles.avatarPresetButtonText}>Choose preset</Text>
                 </TouchableOpacity>
-              </View>
+              </View>}
             </View>
           </View>
           {avatarError && (
@@ -604,7 +565,7 @@ export default function ProfileScreen() {
               <View style={[styles.statIconBadge, { backgroundColor: '#EBF3FE' }]}>
                 <Target size={18} color="#3186FF" />
               </View>
-              <Text style={styles.statValue}>{progress.gamesPlayed}</Text>
+              <Text style={styles.statValue}>{loaded ? progress.gamesPlayed : '–'}</Text>
               <Text style={styles.statLabel}>Games Played</Text>
             </View>
 
@@ -612,7 +573,7 @@ export default function ProfileScreen() {
               <View style={[styles.statIconBadge, { backgroundColor: '#FEF7E0' }]}>
                 <Award size={18} color="#FA7B17" />
               </View>
-              <Text style={styles.statValue}>{progress.bestAccuracy}%</Text>
+              <Text style={styles.statValue}>{loaded ? `${progress.bestAccuracy}%` : '–'}</Text>
               <Text style={styles.statLabel}>Best Accuracy</Text>
             </View>
 
@@ -620,15 +581,15 @@ export default function ProfileScreen() {
               <View style={[styles.statIconBadge, { backgroundColor: '#FEECEB' }]}>
                 <Flame size={18} color="#EA4335" />
               </View>
-              <Text style={styles.statValue}>{progress.bestStreak}</Text>
-              <Text style={styles.statLabel}>Best Streak</Text>
+              <Text style={styles.statValue}>{loaded ? progress.bestStreak : '–'}</Text>
+              <Text style={styles.statLabel}>Best Answer Streak</Text>
             </View>
 
             <View style={styles.statBox}>
               <View style={[styles.statIconBadge, { backgroundColor: '#E6F4EA' }]}>
                 <Zap size={18} color="#34A853" />
               </View>
-              <Text style={styles.statValue}>{progress.currentDailyStreak}d</Text>
+              <Text style={styles.statValue}>{loaded ? `${progress.currentDailyStreak}d` : '–'}</Text>
               <Text style={styles.statLabel}>Daily Streak</Text>
             </View>
           </View>
@@ -654,15 +615,15 @@ export default function ProfileScreen() {
                     <View style={styles.historyScoreWrap}>
                       <Text style={styles.historyScore}>{entry.score.toLocaleString()}</Text>
                       {isPersonalBest && <Text style={styles.personalBestLabel}>PERSONAL BEST</Text>}
-                      {(entry.missedQuestionIds?.length ?? 0) > 0 && (
+                      {(entry.missed?.length ?? 0) > 0 && (
                         <TouchableOpacity
                           accessibilityRole="button"
-                          accessibilityLabel={`Review ${entry.missedQuestionIds?.length} missed questions from ${entry.title}`}
+                          accessibilityLabel={`Review ${entry.missed?.length} missed questions from ${entry.title}`}
                           style={styles.historyReviewButton}
                           onPress={() => setHistoryReviewEntry(entry)}
                         >
                           <Text style={styles.historyReviewButtonText}>
-                            Review {entry.missedQuestionIds?.length} missed
+                            Review {entry.missed?.length} missed
                           </Text>
                         </TouchableOpacity>
                       )}
@@ -673,7 +634,7 @@ export default function ProfileScreen() {
             </View>
           ) : (
             <View style={styles.historyEmpty}>
-              <Text style={styles.historyEmptyText}>Finish a round to start building your game history.</Text>
+              <Text style={styles.historyEmptyText}>{loaded ? 'Finish a round to start building your game history.' : 'Your history appears once your progress has loaded.'}</Text>
             </View>
           )}
         </View>
@@ -696,7 +657,7 @@ export default function ProfileScreen() {
             </View>
           ) : (
             <View style={styles.historyEmpty}>
-              <Text style={styles.historyEmptyText}>Category totals will appear after your first game.</Text>
+              <Text style={styles.historyEmptyText}>{loaded ? 'Category totals will appear after your first game.' : 'Your totals appear once your progress has loaded.'}</Text>
             </View>
           )}
         </View>
@@ -826,19 +787,18 @@ export default function ProfileScreen() {
                 <X size={20} color={COLORS.dark} />
               </TouchableOpacity>
             </View>
-            {reviewQuestions.length > 0 ? (
               <ScrollView
                 style={styles.historyReviewScroll}
                 contentContainerStyle={styles.historyReviewList}
                 showsVerticalScrollIndicator={false}
               >
                 <View style={styles.historyReviewList}>
-                  {reviewQuestions.map((question, index) => (
-                    <View key={question.id} style={styles.historyReviewQuestion}>
+                  {missedQuestions.map((question, index) => (
+                    <View key={question.itemId} style={styles.historyReviewQuestion}>
                       <Text style={styles.historyReviewQuestionNumber}>QUESTION {index + 1}</Text>
-                      <Text style={styles.historyReviewQuestionText}>{question.question_text}</Text>
+                      <Text style={styles.historyReviewQuestionText}>{question.prompt}</Text>
                       <Text style={styles.historyReviewCorrectAnswer}>
-                        Correct answer: {question.options[question.correct_option_index ?? -1]}
+                        Correct answer: {question.correctAnswer}
                       </Text>
                       {question.explanation ? (
                         <Text style={styles.historyReviewExplanation}>{question.explanation}</Text>
@@ -846,27 +806,7 @@ export default function ProfileScreen() {
                     </View>
                   ))}
                 </View>
-                {unavailableReviewQuestionCount > 0 && (
-                  <Text style={styles.unavailableReviewText}>
-                    {unavailableReviewQuestionCount} question{unavailableReviewQuestionCount === 1 ? ' is' : 's are'} no longer available on this device.
-                  </Text>
-                )}
               </ScrollView>
-            ) : (
-              <Text style={styles.historyEmptyText}>
-                These questions are no longer available on this device.
-              </Text>
-            )}
-            {reviewQuestions.length > 0 && (
-              <TouchableOpacity
-                accessibilityRole="button"
-                style={styles.practiceHistoryButton}
-                onPress={handlePracticeHistoryMisses}
-              >
-                <RotateCcw size={16} color={COLORS.white} />
-                <Text style={styles.practiceHistoryButtonText}>Practice missed questions</Text>
-              </TouchableOpacity>
-            )}
             <TouchableOpacity
               accessibilityRole="button"
               style={styles.historyReviewDone}
@@ -1825,18 +1765,6 @@ const styles = StyleSheet.create({
   historyReviewQuestionText: { color: COLORS.dark, fontSize: 13, lineHeight: 19, fontWeight: '800' },
   historyReviewCorrectAnswer: { color: COLORS.greenDark, fontSize: 11, lineHeight: 16, fontWeight: '800' },
   historyReviewExplanation: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
-  unavailableReviewText: { color: COLORS.gray, fontSize: 11, lineHeight: 16 },
-  practiceHistoryButton: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    borderRadius: 12,
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: SPACING.md,
-  },
-  practiceHistoryButtonText: { color: COLORS.white, fontSize: 12, fontWeight: '900' },
   historyReviewDone: { minHeight: 42, alignItems: 'center', justifyContent: 'center' },
   historyReviewDoneText: { color: COLORS.dark, fontSize: 12, fontWeight: '800' },
   modalHeader: {

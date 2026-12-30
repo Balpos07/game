@@ -410,14 +410,6 @@ export default function QuizScreen() {
       applyServerResult(result);
       const graded = useQuizStore.getState();
 
-      // The Profile page reviews misses from the question pack on the phone, which has its own ids.
-      const packIdByText = new Map(DEFAULT_TRIVIA_QUESTIONS.map(question => [question.question_text, question.id]));
-      const missedPackIds = graded.answers.filter(answer => !answer.isCorrect).flatMap(answer => {
-        const text = graded.questions.find(question => question.id === answer.questionId)?.question_text;
-        const packId = text === undefined ? undefined : packIdByText.get(text);
-        return packId ? [packId] : [];
-      });
-
       setProgress(current => {
         const rewards = buildRoundRewards(current, {
           answers: graded.answers,
@@ -433,7 +425,6 @@ export default function QuizScreen() {
           correctAnswers: result.correctAnswers,
           totalQuestions: result.totalItems,
           xpEarned: result.progress.xpEarned,
-          missedQuestionIds: missedPackIds,
           challengeId: competition?.challengeId,
         });
         return {
@@ -498,9 +489,8 @@ export default function QuizScreen() {
       totalQuestions,
       xpEarned: roundRewards.xpEarned,
       challengeId: competition?.challengeId,
-      missedQuestionIds,
     }));
-    setScoreSubmissionError('Saved on this device only.');
+    setScoreSubmissionError('This round is for practice, so its score isn’t saved to your profile.');
   }, [status]);
 
   const handlePracticeMissedQuestions = () => {

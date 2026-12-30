@@ -141,8 +141,35 @@ export function isBackendGameId(id: string): id is BackendGameId {
   return BACKEND_GAME_IDS.includes(id as BackendGameId);
 }
 
-export type ProfileResponse = {
+/** Worked out by the server from the rounds it has stored. */
+export type PlayerStatsResponse = {
+  stats: { gamesPlayed: number; bestAccuracy: number; bestAnswerStreak: number };
+  history: Array<{
+    sessionId: string;
+    gameId: string;
+    title: string;
+    category: string;
+    score: number;
+    correctAnswers: number;
+    totalItems: number;
+    xpEarned: number;
+    completedAt: string;
+    challengeId?: string;
+    missed: Array<{ itemId: string; prompt: string; correctAnswer: string; explanation?: string }>;
+  }>;
+  categoryStats: Record<string, { gamesPlayed: number; correctAnswers: number; totalItems: number }>;
+  badges: string[];
+};
+
+export type GuestProgressResponse = PlayerStatsResponse & {
+  progress: ApiProgress;
+  personalBests: Record<string, number>;
+};
+
+export type ProfileResponse = PlayerStatsResponse & {
   user: ApiUser;
+  /** An uploaded photo as a data URI. */
+  photo?: string;
   progress: ApiProgress;
   personalBests: Record<string, number>;
   xpIntoLevel: number;
@@ -379,6 +406,15 @@ export async function apiRequest<T>(
     const refreshed = await refreshTokens();
     if (refreshed) return apiRequest<T>(path, init, { ...options, retryAuth: false });
   }
+  // The guest pass was turned into an account, or has expired: start a new one.
+  if (
+    headers.has('X-Guest-Token') && options.retryAuth !== false
+    && (body?.code === 'GUEST_CLAIMED' || body?.code === 'GUEST_INVALID')
+  ) {
+    if (await storage.getItem(GUEST_TOKEN_KEY) === guestToken) await storage.removeItem(GUEST_TOKEN_KEY);
+    await ensureGuestSession();
+    return apiRequest<T>(path, init, { ...options, retryAuth: false });
+  }
   if (response.status === 403 && body?.code === 'ACCOUNT_SUSPENDED') {
     await storage.removeItem(ACCESS_TOKEN_KEY);
     await storage.removeItem(REFRESH_TOKEN_KEY);
@@ -413,6 +449,8 @@ export async function ensureGuestSession(): Promise<string> {
 export async function saveAuthResult(result: ApiAuthResult): Promise<void> {
   await storage.setItem(ACCESS_TOKEN_KEY, result.accessToken);
   await storage.setItem(REFRESH_TOKEN_KEY, result.refreshToken);
+  // The guest pass now belongs to this account and can't be used again after signing out.
+  await storage.removeItem(GUEST_TOKEN_KEY);
 }
 
 export async function clearAuth(): Promise<void> {
@@ -471,8 +509,15 @@ export function updateProfile(input: UpdateProfileInput) {
   });
 }
 
+export function updateProfilePhoto(photo: string) {
+  return apiRequest<ProfileResponse>('/profile/photo', {
+    method: 'PUT',
+    body: JSON.stringify({ photo }),
+  });
+}
+
 export function getGuestProgress() {
-  return apiRequest<{ progress: ApiProgress }>('/guest/progress');
+  return apiRequest<GuestProgressResponse>('/guest/progress');
 }
 
 export function getLeaderboard(
@@ -537,22 +582,6 @@ export function healthCheck() {
 
 export async function getStoredAccessToken(): Promise<string | null> {
   return storage.getItem(ACCESS_TOKEN_KEY);
-}
-
-export function offlineProgressFromLocal(progress: {
-  xp: number;
-  currentDailyStreak: number;
-  bestDailyStreak: number;
-  lastPlayedDate: string;
-  gameHistory: Array<{ gameId: string }>;
-}) {
-  return {
-    xp: progress.xp,
-    currentStreak: progress.currentDailyStreak,
-    longestStreak: progress.bestDailyStreak,
-    lastPlayedDay: progress.lastPlayedDate || undefined,
-    playedGames: [...new Set(progress.gameHistory.map(entry => entry.gameId))],
-  };
 }
 
 export function startSession(gameId: string, options: { mode?: 'ranked' | 'practice'; challengeId?: string } = {}) {

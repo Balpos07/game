@@ -1,116 +1,137 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import {
   DEFAULT_PLAYER_PROGRESS,
-  parsePlayerProgress,
-  PLAYER_PROGRESS_KEY,
+  LEGACY_PROGRESS_KEY,
+  PLAYER_AVATARS,
+  parseQuestProgress,
+  questProgressKey,
   type PlayerProgress,
+  type QuestProgress,
 } from '@/lib/playerProgress';
 import { storage } from '@/lib/storage';
-import { ensureGuestSession, getGuestProgress, getProfile, type ApiProgress } from '@/lib/api';
+import {
+  ensureGuestSession,
+  getGuestProgress,
+  getProfile,
+  type GuestProgressResponse,
+  type ProfileResponse,
+} from '@/lib/api';
 
-function applyApiProgress(
-  local: PlayerProgress,
-  api: ApiProgress,
-  extra?: { personalBests?: Record<string, number>; avatarRef?: string },
-): PlayerProgress {
-  const mergedBests = { ...local.personalBests };
-  if (extra?.personalBests) {
-    for (const [gameId, best] of Object.entries(extra.personalBests)) {
-      if (typeof best === 'number' && Number.isFinite(best)) {
-        mergedBests[gameId] = Math.max(mergedBests[gameId] ?? 0, best);
-      }
-    }
-  }
+/** Everything the server knows about the player. Nothing here comes from the device. */
+function fromServer(data: ProfileResponse | GuestProgressResponse): Omit<PlayerProgress, keyof QuestProgress> {
+  const account = 'user' in data ? data : null;
   return {
-    ...local,
-    xp: api.xp,
-    bestDailyStreak: Math.max(local.bestDailyStreak, api.longestStreak),
-    currentDailyStreak: api.currentStreak,
-    bestStreak: Math.max(local.bestStreak, api.longestStreak),
-    lastPlayedDate: api.lastPlayedDay ?? local.lastPlayedDate,
-    personalBests: mergedBests,
-    ...(extra?.avatarRef ? { avatar: extra.avatarRef } : {}),
+    xp: data.progress.xp,
+    currentDailyStreak: data.progress.currentStreak,
+    bestDailyStreak: data.progress.longestStreak,
+    lastPlayedDate: data.progress.lastPlayedDay ?? '',
+    personalBests: data.personalBests,
+    gamesPlayed: data.stats.gamesPlayed,
+    bestAccuracy: data.stats.bestAccuracy,
+    bestStreak: data.stats.bestAnswerStreak,
+    avatar: account?.user.avatarRef || PLAYER_AVATARS[0],
+    photo: account?.photo,
+    gameHistory: data.history.map(entry => ({
+      gameId: entry.gameId,
+      title: entry.title,
+      category: entry.category,
+      score: entry.score,
+      correctAnswers: entry.correctAnswers,
+      totalQuestions: entry.totalItems,
+      xpEarned: entry.xpEarned,
+      completedAt: Date.parse(entry.completedAt),
+      challengeId: entry.challengeId,
+      missed: entry.missed,
+    })),
+    categoryStats: Object.fromEntries(Object.entries(data.categoryStats).map(([category, stats]) => [
+      category,
+      { gamesPlayed: stats.gamesPlayed, correctAnswers: stats.correctAnswers, totalQuestions: stats.totalItems },
+    ])),
+    unlockedAchievementIds: data.badges,
   };
 }
 
+/** Daily goals and story quests aren't on the server yet, so they are kept here, separately per player. */
+async function loadQuestProgress(uid: string | null): Promise<QuestProgress> {
+  const key = questProgressKey(uid);
+  const saved = await storage.getItem(key);
+  if (saved) return parseQuestProgress(saved);
+  // Older versions kept one record for the whole device. The first player to open the app takes it over.
+  const legacy = await storage.getItem(LEGACY_PROGRESS_KEY);
+  const quests = parseQuestProgress(legacy);
+  if (legacy) {
+    await storage.setItem(key, JSON.stringify(quests));
+    await storage.removeItem(LEGACY_PROGRESS_KEY);
+  }
+  return quests;
+}
+
+/**
+ * The player's progress, loaded from the server each time the screen comes into
+ * view. `setProgress` changes this screen's copy only: apart from quests,
+ * nothing set through it is saved.
+ */
 export function usePlayerProgress(uid: string | null, authLoading: boolean) {
   const [progress, setProgress] = useState<PlayerProgress>(DEFAULT_PLAYER_PROGRESS);
-  const [progressOwner, setProgressOwner] = useState<string | null>(null);
-  const [localReady, setLocalReady] = useState(false);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  /** Whose progress is loaded; undefined until the first load has finished. */
+  const [owner, setOwner] = useState<string | null | undefined>(undefined);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [retryCount, setRetryCount] = useState(0);
-  const activeUid = useRef<string | null>(uid);
+  const requestRef = useRef(0);
+
+  const load = useCallback(async () => {
+    if (authLoading) return;
+    requestRef.current += 1;
+    const request = requestRef.current;
+    const quests = await loadQuestProgress(uid);
+    try {
+      if (!uid) await ensureGuestSession();
+      const data = uid ? await getProfile() : await getGuestProgress();
+      if (request !== requestRef.current) return;
+      setProgress({ ...fromServer(data), ...quests });
+      setLoaded(true);
+      setError(null);
+    } catch (loadError) {
+      if (request !== requestRef.current) return;
+      setError(loadError instanceof Error ? loadError.message : 'Your progress could not be loaded.');
+      // Keep what this player already sees; never show another player's figures.
+      setProgress(current => ({ ...current, ...quests }));
+    }
+    setOwner(uid);
+  }, [uid, authLoading]);
 
   useEffect(() => {
-    let mounted = true;
-    (async () => {
-      try {
-        const saved = await storage.getItem(PLAYER_PROGRESS_KEY);
-        if (saved && mounted) setProgress(parsePlayerProgress(JSON.parse(saved)));
-      } catch (loadError) {
-        console.error('Could not load player progress:', loadError);
-        if (mounted) setError('Saved progress on this device could not be read.');
-      } finally {
-        if (mounted) setLocalReady(true);
-      }
-    })();
-    return () => { mounted = false; };
-  }, []);
+    // A different player: forget the last one's figures straight away.
+    setProgress(DEFAULT_PLAYER_PROGRESS);
+    setLoaded(false);
+    setOwner(undefined);
+  }, [uid]);
 
+  useFocusEffect(useCallback(() => {
+    void load();
+    return () => { requestRef.current += 1; };
+  }, [load]));
+
+  const {
+    dailyMissionDate, completedDailyMissionIds, completedStoryQuestIds, completedEventId, completedEventWeek,
+  } = progress;
   useEffect(() => {
-    if (!localReady || authLoading) return;
-    activeUid.current = uid;
-    setStatus('loading');
-    let cancelled = false;
-
-    (async () => {
-      const saved = await storage.getItem(PLAYER_PROGRESS_KEY);
-      const local = saved ? parsePlayerProgress(JSON.parse(saved)) : DEFAULT_PLAYER_PROGRESS;
-
-      try {
-        if (uid) {
-          const profile = await getProfile();
-          if (cancelled) return;
-          const accountProgress = applyApiProgress(local, profile.progress, {
-            personalBests: profile.personalBests,
-            avatarRef: profile.user.avatarRef,
-          });
-          setProgress(accountProgress);
-          setProgressOwner(uid);
-        } else {
-          await ensureGuestSession();
-          const guest = await getGuestProgress();
-          if (cancelled) return;
-          const guestProgress = applyApiProgress(local, guest.progress);
-          setProgress(guestProgress);
-          setProgressOwner(null);
-        }
-        setStatus('ready');
-        setError(null);
-      } catch (syncError) {
-        if (cancelled) return;
-        setProgress(local);
-        setProgressOwner(uid);
-        setStatus('error');
-        setError(syncError instanceof Error ? syncError.message : 'Player progress could not be synced.');
-      }
-    })();
-
-    return () => { cancelled = true; };
-  }, [uid, authLoading, localReady, retryCount]);
-
-  useEffect(() => {
-    if (!localReady || progressOwner !== uid) return;
-    storage.setItem(PLAYER_PROGRESS_KEY, JSON.stringify(progress)).catch(() => undefined);
-  }, [progress, localReady, progressOwner, uid]);
+    if (owner === undefined || owner !== uid) return;
+    const quests: QuestProgress = {
+      dailyMissionDate, completedDailyMissionIds, completedStoryQuestIds, completedEventId, completedEventWeek,
+    };
+    void storage.setItem(questProgressKey(uid), JSON.stringify(quests));
+  }, [owner, uid, dailyMissionDate, completedDailyMissionIds, completedStoryQuestIds, completedEventId, completedEventWeek]);
 
   return {
     progress,
     setProgress,
-    ready: localReady && !authLoading && progressOwner === uid,
+    /** The first load has finished, whether or not it worked. */
+    ready: !authLoading && owner === uid,
+    /** The figures shown came from the server. */
+    loaded,
     error,
-    cloudConnected: Boolean(uid && status === 'ready'),
-    retrySync: () => setRetryCount(current => current + 1),
+    retrySync: () => { void load(); },
   };
 }

@@ -196,7 +196,9 @@ export default function PlayScreen() {
               onPress={() => router.push('/(tabs)/profile')}
             >
               {isRegisteredPlayer
-                ? <Text style={styles.accountAvatar}>{progress.avatar}</Text>
+                ? progress.photo
+                  ? <Image source={{ uri: progress.photo }} style={styles.accountPhoto} />
+                  : <Text style={styles.accountAvatar}>{progress.avatar}</Text>
                 : <LogIn size={17} color={COLORS.primaryDark} />}
             </TouchableOpacity>
           </View>
@@ -471,6 +473,7 @@ const styles = StyleSheet.create({
   streakBadgeCompact: { paddingHorizontal: 9, paddingVertical: 6, gap: 4 },
   streakText: { color: '#8A4D12', fontSize: 12, fontWeight: '700' },
   accountButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 20, ...SHADOWS.sm },
+  accountPhoto: { width: '100%', height: '100%', borderRadius: 999 },
   accountAvatar: { fontSize: 20 },
   heroStack: { position: 'relative', paddingBottom: 6 },
   heroCardBack: {

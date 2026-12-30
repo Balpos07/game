@@ -1,4 +1,5 @@
-export const PLAYER_PROGRESS_KEY = 'trivia-quest-player-progress';
+/** Where older versions kept everything, for the whole device. Read once, for quests only, then removed. */
+export const LEGACY_PROGRESS_KEY = 'trivia-quest-player-progress';
 export const XP_PER_LEVEL = 250;
 export const XP_PER_CORRECT_ANSWER = 5;
 export const XP_ROUND_COMPLETION_BONUS = 10;
@@ -15,7 +16,8 @@ export type GameHistoryEntry = {
   xpEarned: number;
   completedAt: number;
   challengeId?: string;
-  missedQuestionIds?: string[];
+  /** Questions missed in the round, with their answers. */
+  missed?: { itemId: string; prompt: string; correctAnswer: string; explanation?: string }[];
 };
 
 export type GameCategoryStats = {
@@ -30,6 +32,8 @@ export type PlayerProgress = {
   bestAccuracy: number;
   bestStreak: number;
   avatar: string;
+  /** An uploaded photo, shown instead of the avatar. */
+  photo?: string;
   currentDailyStreak: number;
   bestDailyStreak: number;
   lastPlayedDate: string;
@@ -43,6 +47,12 @@ export type PlayerProgress = {
   categoryStats: Record<string, GameCategoryStats>;
   unlockedAchievementIds: string[];
 };
+
+/** The part of the progress that is still kept on the device. */
+export type QuestProgress = Pick<
+  PlayerProgress,
+  'dailyMissionDate' | 'completedDailyMissionIds' | 'completedStoryQuestIds' | 'completedEventId' | 'completedEventWeek'
+>;
 
 export type RunType = 'standard' | 'daily' | 'event' | 'story';
 
@@ -69,155 +79,25 @@ export const DEFAULT_PLAYER_PROGRESS: PlayerProgress = {
   unlockedAchievementIds: [],
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
-}
+export const questProgressKey = (uid: string | null): string => `unpack-quests:${uid ?? 'guest'}`;
 
-function isGameHistoryEntry(value: unknown): value is GameHistoryEntry {
-  if (!isRecord(value)) return false;
-  return typeof value.gameId === 'string'
-    && typeof value.title === 'string'
-    && typeof value.category === 'string'
-    && typeof value.score === 'number' && Number.isFinite(value.score) && value.score >= 0
-    && typeof value.correctAnswers === 'number' && Number.isFinite(value.correctAnswers) && value.correctAnswers >= 0
-    && typeof value.totalQuestions === 'number' && Number.isFinite(value.totalQuestions) && value.totalQuestions >= 0
-    && typeof value.xpEarned === 'number' && Number.isFinite(value.xpEarned) && value.xpEarned >= 0
-    && typeof value.completedAt === 'number' && Number.isFinite(value.completedAt)
-    && (value.challengeId === undefined || typeof value.challengeId === 'string')
-    && (value.missedQuestionIds === undefined || (
-      Array.isArray(value.missedQuestionIds)
-      && value.missedQuestionIds.every(questionId => typeof questionId === 'string')
-    ));
-}
-
-export function parsePlayerProgress(value: unknown): PlayerProgress {
-  if (!value || typeof value !== 'object') throw new Error('Saved player progress is not an object.');
-  const progress = value as Partial<PlayerProgress>;
-  const currentDailyStreak = progress.currentDailyStreak ?? 0;
-  const bestDailyStreak = progress.bestDailyStreak ?? 0;
-  const lastPlayedDate = progress.lastPlayedDate ?? '';
-  const dailyMissionDate = progress.dailyMissionDate ?? '';
-  const completedDailyMissionIds = progress.completedDailyMissionIds ?? [];
-  const completedStoryQuestIds = progress.completedStoryQuestIds ?? [];
-  const completedEventId = progress.completedEventId ?? '';
-  const completedEventWeek = progress.completedEventWeek ?? '';
-  const gameHistory = progress.gameHistory ?? [];
-  const personalBests = progress.personalBests ?? {};
-  const categoryStats = progress.categoryStats ?? {};
-  const unlockedAchievementIds = progress.unlockedAchievementIds ?? [];
-  if (
-    typeof progress.xp !== 'number' || !Number.isFinite(progress.xp) || progress.xp < 0 ||
-    typeof progress.gamesPlayed !== 'number' || !Number.isFinite(progress.gamesPlayed) || progress.gamesPlayed < 0 ||
-    typeof progress.bestAccuracy !== 'number' || !Number.isFinite(progress.bestAccuracy) || progress.bestAccuracy < 0 || progress.bestAccuracy > 100 ||
-    typeof progress.bestStreak !== 'number' || !Number.isFinite(progress.bestStreak) || progress.bestStreak < 0 ||
-    typeof progress.avatar !== 'string' || !PLAYER_AVATARS.includes(progress.avatar as typeof PLAYER_AVATARS[number]) ||
-    typeof currentDailyStreak !== 'number' || !Number.isFinite(currentDailyStreak) || currentDailyStreak < 0 ||
-    typeof bestDailyStreak !== 'number' || !Number.isFinite(bestDailyStreak) || bestDailyStreak < 0 ||
-    typeof lastPlayedDate !== 'string' ||
-    typeof dailyMissionDate !== 'string' ||
-    !Array.isArray(completedDailyMissionIds) || !completedDailyMissionIds.every(id => typeof id === 'string') ||
-    !Array.isArray(completedStoryQuestIds) || !completedStoryQuestIds.every(id => typeof id === 'string') ||
-    typeof completedEventId !== 'string' ||
-    typeof completedEventWeek !== 'string' ||
-    !Array.isArray(gameHistory) || !gameHistory.every(isGameHistoryEntry) ||
-    !isRecord(personalBests) || !Object.values(personalBests).every(score => (
-      typeof score === 'number' && Number.isFinite(score) && score >= 0
-    )) ||
-    !isRecord(categoryStats) || !Object.values(categoryStats).every(stats => (
-      isRecord(stats)
-        && typeof stats.gamesPlayed === 'number' && Number.isFinite(stats.gamesPlayed) && stats.gamesPlayed >= 0
-        && typeof stats.correctAnswers === 'number' && Number.isFinite(stats.correctAnswers) && stats.correctAnswers >= 0
-        && typeof stats.totalQuestions === 'number' && Number.isFinite(stats.totalQuestions) && stats.totalQuestions >= 0
-    )) ||
-    !Array.isArray(unlockedAchievementIds) || !unlockedAchievementIds.every(id => typeof id === 'string')
-  ) {
-    throw new Error('Saved player progress contains invalid values.');
+/** Reads saved quests, ignoring anything missing or damaged. */
+export function parseQuestProgress(saved: string | null): QuestProgress {
+  let value: Partial<Record<keyof QuestProgress, unknown>> = {};
+  try {
+    const parsed: unknown = saved ? JSON.parse(saved) : null;
+    if (parsed && typeof parsed === 'object') value = parsed;
+  } catch {
+    // Damaged: start again.
   }
+  const text = (field: unknown) => (typeof field === 'string' ? field : '');
+  const ids = (field: unknown) => (Array.isArray(field) ? field.filter((id): id is string => typeof id === 'string') : []);
   return {
-    xp: progress.xp,
-    gamesPlayed: progress.gamesPlayed,
-    bestAccuracy: progress.bestAccuracy,
-    bestStreak: progress.bestStreak,
-    avatar: progress.avatar,
-    currentDailyStreak,
-    bestDailyStreak,
-    lastPlayedDate,
-    dailyMissionDate,
-    completedDailyMissionIds,
-    completedStoryQuestIds,
-    completedEventId,
-    completedEventWeek,
-    gameHistory,
-    personalBests: personalBests as Record<string, number>,
-    categoryStats: categoryStats as Record<string, GameCategoryStats>,
-    unlockedAchievementIds,
-  };
-}
-
-export function mergePlayerProgress(local: PlayerProgress, account: PlayerProgress): PlayerProgress {
-  const latest = local.lastPlayedDate > account.lastPlayedDate ? local : account;
-  const dailyProgress = local.dailyMissionDate > account.dailyMissionDate ? local
-    : account.dailyMissionDate > local.dailyMissionDate ? account
-      : {
-          ...account,
-          completedDailyMissionIds: [...new Set([
-            ...local.completedDailyMissionIds,
-            ...account.completedDailyMissionIds,
-          ])],
-        };
-  const eventProgress = local.completedEventWeek > account.completedEventWeek ? local : account;
-  const mergedHistory = new Map<string, GameHistoryEntry>();
-  [...local.gameHistory, ...account.gameHistory].forEach(entry => {
-    const key = `${entry.gameId}:${entry.completedAt}:${entry.score}`;
-    const previous = mergedHistory.get(key);
-    mergedHistory.set(key, previous
-      ? { ...previous, ...entry, missedQuestionIds: entry.missedQuestionIds ?? previous.missedQuestionIds }
-      : entry);
-  });
-  const gameHistory = [...mergedHistory.values()]
-    .sort((a, b) => b.completedAt - a.completedAt)
-    .slice(0, 100);
-  const personalBests: Record<string, number> = {};
-  new Set([...Object.keys(local.personalBests), ...Object.keys(account.personalBests)]).forEach(gameId => {
-    personalBests[gameId] = Math.max(
-      local.personalBests[gameId] ?? 0,
-      account.personalBests[gameId] ?? 0,
-    );
-  });
-  const categoryStats: Record<string, GameCategoryStats> = {};
-  new Set([...Object.keys(local.categoryStats), ...Object.keys(account.categoryStats)]).forEach(category => {
-    const localStats = local.categoryStats[category];
-    const accountStats = account.categoryStats[category];
-    categoryStats[category] = {
-      gamesPlayed: Math.max(localStats?.gamesPlayed ?? 0, accountStats?.gamesPlayed ?? 0),
-      correctAnswers: Math.max(localStats?.correctAnswers ?? 0, accountStats?.correctAnswers ?? 0),
-      totalQuestions: Math.max(localStats?.totalQuestions ?? 0, accountStats?.totalQuestions ?? 0),
-    };
-  });
-  return {
-    xp: Math.max(local.xp, account.xp),
-    gamesPlayed: Math.max(local.gamesPlayed, account.gamesPlayed),
-    bestAccuracy: Math.max(local.bestAccuracy, account.bestAccuracy),
-    bestStreak: Math.max(local.bestStreak, account.bestStreak),
-    avatar: account.avatar,
-    currentDailyStreak: latest.currentDailyStreak,
-    bestDailyStreak: Math.max(local.bestDailyStreak, account.bestDailyStreak),
-    lastPlayedDate: latest.lastPlayedDate,
-    dailyMissionDate: dailyProgress.dailyMissionDate,
-    completedDailyMissionIds: dailyProgress.completedDailyMissionIds,
-    completedStoryQuestIds: [...new Set([
-      ...local.completedStoryQuestIds,
-      ...account.completedStoryQuestIds,
-    ])],
-    completedEventId: eventProgress.completedEventId,
-    completedEventWeek: eventProgress.completedEventWeek,
-    gameHistory,
-    personalBests,
-    categoryStats,
-    unlockedAchievementIds: [...new Set([
-      ...local.unlockedAchievementIds,
-      ...account.unlockedAchievementIds,
-    ])],
+    dailyMissionDate: text(value.dailyMissionDate),
+    completedDailyMissionIds: ids(value.completedDailyMissionIds),
+    completedStoryQuestIds: ids(value.completedStoryQuestIds),
+    completedEventId: text(value.completedEventId),
+    completedEventWeek: text(value.completedEventWeek),
   };
 }
 
